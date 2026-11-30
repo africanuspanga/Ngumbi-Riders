@@ -37,13 +37,15 @@ Stack: **Next.js 16.2** (App Router, React 19) · TypeScript · **Tailwind v4** 
 
 ## 2. Current status — LIVE DB provisioned (2026-07-09); go-live in progress
 
-**🆕 2026-11-30: CLIENT-FEEDBACK BUILD #7 (migration `0040` APPLIED LIVE, D-056).**
+**🆕 2026-11-30: CLIENT-FEEDBACK BUILD #7 (migration `0040` APPLIED LIVE, D-056) —
+DEPLOYED (`8197ee2`).**
 The owner's WhatsApp list + a phone call, all in one round:
 1. **Ended-but-owing contracts stay open.** The nightly job completed every
    contract past its end date, debt or not — and the rider app only takes
    payments on an ACTIVE contract, so 3 riders could not pay (LEANHARD
    NGR-C-0001 320k, ELISHA NGR-C-0002 620k, GIVEN NGR-C-0004 280k). Now only
-   a fully paid contract completes; those 3 are reopened after the deploy.
+   a fully paid contract completes. **Those 3 were reopened live on
+   2026-11-30 after the deploy** (`contract.reopened_owing` audit rows).
 2. **Terminate takes a date** (`terminate_contract_as_of`, one transaction):
    unpaid days from that date are cancelled, earlier ones stay owed;
    backdating allowed, never before a paid day. Then the report opens.
