@@ -41,9 +41,18 @@ export type PerformanceGrade = 'excellent' | 'good' | 'fair' | 'poor' | 'no_hist
 
 export type PerformanceMonth = {
   month: string; // YYYY-MM
+  /** Value of the payment days that fell due in this month. */
   expected: number;
+  /** Of those days, the value already cleared (whenever it was paid). */
   settled: number;
+  /** Of those days, the value still unpaid. */
   outstanding: number;
+  /**
+   * Cash the rider actually handed over IN this month, whichever days it
+   * cleared ("in month X he paid TZS Y" — client request 2026-11-30). Differs
+   * from `settled` whenever a rider pays late or ahead.
+   */
+  received: number;
 };
 
 export type ContractPerformance = {
@@ -179,7 +188,7 @@ export function computeContractPerformance(input: {
     expectedValue += amount;
     expectedCount += 1;
     const key = o.dueDate.slice(0, 7);
-    const month = months.get(key) ?? { month: key, expected: 0, settled: 0, outstanding: 0 };
+    const month = months.get(key) ?? { month: key, expected: 0, settled: 0, outstanding: 0, received: 0 };
     month.expected += amount;
 
     if (SETTLED.has(o.status)) {
@@ -214,6 +223,10 @@ export function computeContractPerformance(input: {
     byMethod.set(p.method, m);
     if (!firstPaymentDate || p.date < firstPaymentDate) firstPaymentDate = p.date;
     if (!lastPaymentDate || p.date > lastPaymentDate) lastPaymentDate = p.date;
+    const key = p.date.slice(0, 7);
+    const month = months.get(key) ?? { month: key, expected: 0, settled: 0, outstanding: 0, received: 0 };
+    month.received += p.amount;
+    months.set(key, month);
   }
 
   const collectionRate = pct(settledValue, expectedValue);

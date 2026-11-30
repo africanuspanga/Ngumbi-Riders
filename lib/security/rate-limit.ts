@@ -17,6 +17,7 @@ import {
 export const POLICIES = {
   application_submit: { max: 5, windowMs: 60 * 60_000 }, // 5 / hour per IP
   upload_sign: { max: 60, windowMs: 60 * 60_000 }, // 60 / hour per IP
+  lead_submit: { max: 5, windowMs: 60 * 60_000 }, // 5 / hour per IP (/about-us)
 } satisfies Record<string, RateLimitPolicy>;
 
 export type PolicyName = keyof typeof POLICIES;

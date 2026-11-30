@@ -28,6 +28,9 @@ import { LockNotice } from '@/components/contracts/LockNotice';
 import { CompletionStatusChip } from '@/components/completion/CompletionTimeline';
 import { listCompletionRequests } from '@/lib/completion/queries';
 import { AwardIcon } from 'lucide-react';
+import { getTerminationWindow } from '@/lib/contracts/termination-queries';
+import { getAgreementReadiness } from '@/lib/contracts/mkataba-queries';
+import { AgreementDetailsForm } from '@/components/contracts/AgreementDetailsForm';
 
 export const metadata = { title: 'Contract' };
 
@@ -65,6 +68,14 @@ export default async function ContractDetailPage({
     outstandingCount,
     today: localDateString(),
   });
+  const agreement = await getAgreementReadiness(c.id);
+
+  // Bounds for the termination date picker (D-056). Only a live contract can
+  // be terminated, so the read is skipped for everything else.
+  const terminationWindow =
+    c.status === 'active' || c.status === 'paused'
+      ? await getTerminationWindow(c.id, c.start_date)
+      : null;
   const durationLabel = formatDuration(
     normalizeDuration({
       years: c.duration_years,
@@ -218,7 +229,10 @@ export default async function ContractDetailPage({
       {displayStatus === 'ended_outstanding' && (
         <p className="rounded-(--radius-card) border border-[color:var(--color-overdue)] bg-red-50 p-3 text-sm font-semibold text-[color:var(--color-overdue)]">
           This contract has reached its end date but {outstandingCount} payment(s) are still unpaid.
-          It is not settled.
+          It is not settled
+          {c.status === 'active'
+            ? ' — it stays open so the rider can keep paying, and completes automatically the night after the last unpaid day is cleared.'
+            : '.'}
         </p>
       )}
 
@@ -290,6 +304,43 @@ export default async function ContractDetailPage({
         <ContractDocuments contractId={c.id} documents={c.documents} />
       </Section>
 
+      {/* The client's own Swahili contract, filled from the system (D-056). */}
+      {agreement && (
+        <Section title="Mkataba · Swahili agreement">
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={`/api/contracts/${c.id}/mkataba`}
+              target="_blank"
+              rel="noopener"
+              className="rounded-(--radius-card) bg-primary px-4 py-2.5 text-sm font-semibold text-white hover:bg-primary-hover"
+            >
+              Download Mkataba (PDF)
+            </a>
+            <p className="text-xs text-muted-foreground">
+              Printed in the GEAFA layout with the rider&rsquo;s ID number and, when one was uploaded,
+              the ID card. Signatures and the company stamp are completed by hand.
+            </p>
+          </div>
+          {agreement.missing.length > 0 && (
+            <p className="rounded-(--radius-card) border border-[color:var(--color-warning)]/50 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              Will print as blank lines: {agreement.missing.join(', ')}.{' '}
+              {agreement.motorcycleId && (
+                <Link href={`/owner/motorcycles/${agreement.motorcycleId}`} className="font-semibold underline">
+                  Motorcycle details
+                </Link>
+              )}
+              {agreement.motorcycleId && agreement.riderId && ' · '}
+              {agreement.riderId && (
+                <Link href={`/owner/riders/${agreement.riderId}`} className="font-semibold underline">
+                  Rider &amp; guarantor
+                </Link>
+              )}
+            </p>
+          )}
+          <AgreementDetailsForm contractId={c.id} initial={agreement.details} />
+        </Section>
+      )}
+
       <Section title="Obligations">
         {c.obligationStats.total === 0 ? (
           <p className="text-sm text-muted-foreground">
@@ -352,7 +403,12 @@ export default async function ContractDetailPage({
                 stay owed.
               </p>
             )}
-            <LifecycleButtons contractId={c.id} status={c.status} />
+            <LifecycleButtons
+              contractId={c.id}
+              status={c.status}
+              terminateMin={terminationWindow?.min ?? null}
+              terminateMax={terminationWindow?.max ?? localDateString()}
+            />
             <ExtendTermButton contractId={c.id} currentEndDate={c.end_date} />
           </div>
         </Section>
@@ -360,7 +416,10 @@ export default async function ContractDetailPage({
 
       {/* A terminated/completed contract can come back — the client's report
           was that a terminated rider could no longer pay at all. */}
-      {ENDED_DISPLAY_STATUSES.includes(displayStatus) && c.obligationStats.total > 0 && (
+      {ENDED_DISPLAY_STATUSES.includes(displayStatus) &&
+        c.status !== 'active' &&
+        c.status !== 'paused' &&
+        c.obligationStats.total > 0 && (
         <Section title="Reactivate">
           <ReactivateButton
             contractId={c.id}

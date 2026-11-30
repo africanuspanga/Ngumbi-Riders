@@ -36,6 +36,7 @@ import {
   contractRescheduleSchema,
 } from './validation';
 import { pauseContract, postponePausedDays } from './pause';
+import { isIsoDate, terminationErrorFromDb } from './termination';
 import { planReschedule, RescheduleError, type ReschedulePlan } from './reschedule';
 import type {
   ContractStatus,
@@ -672,10 +673,16 @@ const LIFECYCLE: Record<string, { from: ContractStatus[]; to: ContractStatus; ca
 export async function contractLifecycle(
   contractId: string,
   action: keyof typeof LIFECYCLE,
-): Promise<ActionResult> {
+  options?: { effectiveDate?: string },
+): Promise<ActionResult<{ owedCount: number; owedValue: number }>> {
   const ownerId = await assertOwner();
   const cfg = LIFECYCLE[action];
   if (!cfg) return { ok: false, error: 'bad_action' };
+
+  // Termination takes a DATE and runs in one transaction (D-056).
+  if (action === 'terminate') {
+    return terminateContract(contractId, ownerId, options?.effectiveDate ?? localDateString());
+  }
 
   // Pause and resume move the motorcycle and the calendar, not just the
   // status (D-055), so they have their own paths.
@@ -722,12 +729,18 @@ export async function contractLifecycle(
     // Written via the service role: direct writes to money tables are revoked
     // from the authenticated role (migration 0016).
     const admin = createAdminClient();
-    await admin
+    const { error: cancelErr } = await admin
       .from('payment_obligations')
       .update({ status: 'cancelled' })
       .eq('contract_id', contractId)
       .gte('due_date', localDateString())
       .in('status', ['scheduled', 'due', 'overdue']);
+    // The status already changed; a silent failure here would leave an ended
+    // contract still billing the rider. Say so, loudly.
+    if (cancelErr) {
+      console.error('[contracts] future-day cancel failed:', contractId, cancelErr.message);
+      return { ok: false, error: 'cancel_failed' };
+    }
   }
 
   // Free the motorcycle (client request 2026-10-23). A terminated rider hands
@@ -737,7 +750,7 @@ export async function contractLifecycle(
   // chain instead. Best-effort: the status change above is the record that
   // matters, and the outcome is audited either way.
   let motorcycle: Awaited<ReturnType<typeof releaseContractMotorcycle>> | null = null;
-  if (action === 'terminate' || action === 'complete_early') {
+  if (action === 'complete_early') {
     const admin = createAdminClient();
     const { data: row } = await admin
       .from('contracts')
@@ -745,14 +758,14 @@ export async function contractLifecycle(
       .eq('id', contractId)
       .maybeSingle();
     const c = row as { rider_id: string; motorcycle_id: string | null; ownership_transfers: boolean } | null;
-    if (c && (action === 'terminate' || !c.ownership_transfers)) {
+    if (c && !c.ownership_transfers) {
       try {
         motorcycle = await releaseContractMotorcycle(admin, {
           contractId,
           riderId: c.rider_id,
           motorcycleId: c.motorcycle_id,
           endDate: localDateString(),
-          reason: action === 'terminate' ? 'Contract terminated' : 'Contract completed early',
+          reason: 'Contract completed early',
         });
       } catch (e) {
         console.error('[contracts] motorcycle release failed:', contractId, (e as Error).message);
@@ -776,6 +789,97 @@ export async function contractLifecycle(
   revalidatePath(`/owner/contracts/${contractId}`);
   revalidatePath('/owner/contracts');
   return { ok: true };
+}
+
+/**
+ * Terminate a contract AS OF a date (client feedback 2026-11-30, D-056).
+ *
+ * "When I terminate a contract I want its report, and the system must stop
+ *  counting debt from the day the contract was terminated."
+ *
+ * The status change and the cancellation of every unpaid day from the
+ * effective date on happen in ONE transaction (`terminate_contract_as_of`,
+ * migration 0040). They used to be two writes from here with the second
+ * unchecked, so a failed cancellation left a terminated contract whose debt
+ * kept growing. The motorcycle is then released, best-effort and audited, as
+ * before (D-050).
+ */
+async function terminateContract(
+  contractId: string,
+  ownerId: string,
+  effectiveDate: string,
+): Promise<ActionResult<{ owedCount: number; owedValue: number }>> {
+  const today = localDateString();
+  if (!isIsoDate(effectiveDate)) return { ok: false, error: 'invalid_date' };
+  if (effectiveDate > today) return { ok: false, error: 'effective_in_future' };
+
+  const admin = createAdminClient();
+  const { data: before } = await admin
+    .from('contracts')
+    .select('rider_id, motorcycle_id, status')
+    .eq('id', contractId)
+    .maybeSingle();
+  const c = before as { rider_id: string; motorcycle_id: string | null; status: string } | null;
+  if (!c) return { ok: false, error: 'not_found' };
+
+  const { data, error } = await admin.rpc('terminate_contract_as_of', {
+    p_contract_id: contractId,
+    p_effective: effectiveDate,
+  });
+  if (error) {
+    const code = terminationErrorFromDb(error.message);
+    if (code === 'update_failed') console.error('[contracts] terminate failed:', contractId, error.message);
+    return { ok: false, error: code };
+  }
+  const outcome = (data ?? {}) as {
+    cancelledCount?: number;
+    cancelledValue?: number;
+    owedCount?: number;
+    owedValue?: number;
+  };
+
+  // A PAUSED contract already gave its motorcycle back (D-055); releasing again
+  // is a harmless no-op there.
+  let motorcycle: Awaited<ReturnType<typeof releaseContractMotorcycle>> | null = null;
+  try {
+    motorcycle = await releaseContractMotorcycle(admin, {
+      contractId,
+      riderId: c.rider_id,
+      motorcycleId: c.motorcycle_id,
+      endDate: effectiveDate,
+      reason: 'Contract terminated',
+    });
+  } catch (e) {
+    console.error('[contracts] motorcycle release failed:', contractId, (e as Error).message);
+  }
+
+  await writeAudit({
+    actorId: ownerId,
+    actorRole: 'owner',
+    action: 'contract.terminate',
+    entityType: 'contract',
+    entityId: contractId,
+    metadata: {
+      from: c.status,
+      to: 'terminated',
+      effectiveDate,
+      recordedOn: today,
+      cancelledCount: outcome.cancelledCount ?? null,
+      cancelledValue: outcome.cancelledValue ?? null,
+      owedCount: outcome.owedCount ?? null,
+      owedValue: outcome.owedValue ?? null,
+      motorcycle,
+    },
+  });
+
+  revalidateContractAndFleet(contractId);
+  revalidatePath(`/owner/contracts/${contractId}/performance`);
+  if (c.motorcycle_id) revalidatePath(`/owner/motorcycles/${c.motorcycle_id}`);
+  revalidatePath(`/owner/riders/${c.rider_id}`);
+  return {
+    ok: true,
+    data: { owedCount: outcome.owedCount ?? 0, owedValue: outcome.owedValue ?? 0 },
+  };
 }
 
 function revalidateContractAndFleet(contractId: string) {
@@ -1279,7 +1383,12 @@ export async function reactivateContract(
   // 1. Status back to active, conditional on it still being terminal.
   const { data: changed, error: statusErr } = await admin
     .from('contracts')
-    .update({ status: 'active', last_edited_at: new Date().toISOString(), last_edited_by: ownerId })
+    .update({
+      status: 'active',
+      terminated_on: null,
+      last_edited_at: new Date().toISOString(),
+      last_edited_by: ownerId,
+    })
     .eq('id', contractId)
     .in('status', REACTIVATABLE)
     .select('id');

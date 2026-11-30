@@ -250,7 +250,16 @@ export async function convertToRider(
     { onConflict: 'rider_id' },
   );
 
-  if (copyErr || piiErr) {
+  // Link the applicant's guarantor to the rider (client feedback 2026-11-30):
+  // without this, no converted rider ever showed a guarantor on the
+  // performance report or the printed agreement. Idempotent on a resume.
+  const { error: guarantorErr } = await admin
+    .from('guarantors')
+    .update({ rider_id: riderId })
+    .eq('application_id', id)
+    .is('rider_id', null);
+
+  if (copyErr || piiErr || guarantorErr) {
     await writeAudit({
       actorId: ownerId,
       actorRole: 'owner',
@@ -261,6 +270,7 @@ export async function convertToRider(
         riderId,
         profileCopyError: copyErr?.message ?? null,
         piiCopyError: piiErr?.message ?? null,
+        guarantorLinkError: guarantorErr?.message ?? null,
       },
     });
     // The auth user + rider row exist, but the application is NOT marked

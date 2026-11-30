@@ -256,14 +256,28 @@ const LIFECYCLE_ERRORS: Record<string, string> = {
   motorcycle_unavailable:
     'The motorcycle is inactive or has been transferred. Choose another motorcycle on the Edit page, then resume.',
   invalid_status: 'The contract is no longer in a state that allows this. Reload the page.',
+  invalid_date: 'Choose a valid termination date.',
+  effective_in_future: 'The termination date cannot be in the future.',
+  effective_before_start: 'The termination date cannot be before the contract started.',
+  effective_before_last_paid:
+    'The rider has already paid for days on or after that date. Choose a day after the last paid day.',
+  obligation_reserved:
+    'A mobile payment from this rider is still being processed. Wait a few minutes for it to finish, then terminate.',
+  cancel_failed: 'The status changed but the future payment days could not be cancelled — reload and retry.',
 };
 
 export function LifecycleButtons({
   contractId,
   status,
+  terminateMin,
+  terminateMax,
 }: {
   contractId: string;
   status: string;
+  /** Earliest day the contract may be terminated as of (D-056). */
+  terminateMin: string | null;
+  /** Today — a termination is never dated in the future. */
+  terminateMax: string;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -271,6 +285,7 @@ export function LifecycleButtons({
   // Ending a contract is not undone by a second click, so it asks first —
   // inline, never a browser dialog (those block the page).
   const [confirming, setConfirming] = useState<'complete_early' | 'terminate' | 'pause' | null>(null);
+  const [effectiveDate, setEffectiveDate] = useState(terminateMax);
 
   type Key = 'pause' | 'resume' | 'complete_early' | 'terminate';
   const actions: { key: Key; label: string }[] = [];
@@ -285,7 +300,11 @@ export function LifecycleButtons({
     start(async () => {
       setError(null);
       try {
-        const res = await contractLifecycle(contractId, key);
+        const res = await contractLifecycle(
+          contractId,
+          key,
+          key === 'terminate' ? { effectiveDate } : undefined,
+        );
         if (!res.ok) {
           setError(
             LIFECYCLE_ERRORS[res.error] ?? `Could not ${label.toLowerCase()} this contract (${res.error}).`,
@@ -293,6 +312,11 @@ export function LifecycleButtons({
           return;
         }
         setConfirming(null);
+        // "When I terminate a contract I want its report" — go straight there.
+        if (key === 'terminate') {
+          router.push(`/owner/contracts/${contractId}/performance?terminated=1`);
+          return;
+        }
         router.refresh();
       } catch {
         setError(`Could not ${label.toLowerCase()} this contract — network error. Reload and check the contract status before retrying.`);
@@ -325,9 +349,33 @@ export function LifecycleButtons({
             {confirming === 'pause'
               ? 'Pause this contract? The motorcycle is released so it can be given to another rider, and from today no payment days fall due — each paused day is moved to the end of the contract, so nothing is forgiven. Days already missed stay owed. To resume later the motorcycle must be free again (or swap it on the edit page first).'
               : confirming === 'terminate'
-              ? 'Terminate this contract? Future payment days are cancelled, days already missed stay owed, and the motorcycle is released so it can be leased to another rider. A performance report is available afterwards.'
+              ? 'Terminate this contract? Debt stops on the termination date: every unpaid payment day from that date on is cancelled, days before it stay owed, and payments already made are untouched. The motorcycle is released so it can be leased to another rider, and the performance report opens next.'
               : 'Complete this contract early? Future payment days are cancelled. If ownership does not transfer to the rider, the motorcycle is released back to the fleet.'}
           </p>
+          {confirming === 'terminate' && (
+            <label className="flex flex-col gap-1">
+              <span className="font-medium">
+                Termination date{' '}
+                <span className="font-normal text-muted-foreground">
+                  — the day the contract ended; no charges from this day on
+                </span>
+              </span>
+              <input
+                type="date"
+                className="input max-w-48"
+                min={terminateMin ?? undefined}
+                max={terminateMax}
+                value={effectiveDate}
+                onChange={(e) => setEffectiveDate(e.target.value)}
+              />
+              {terminateMin && (
+                <span className="text-xs text-muted-foreground">
+                  Earliest allowed: {terminateMin.split('-').reverse().join('/')} (the day after the
+                  last paid day, or the start of the contract).
+                </span>
+              )}
+            </label>
+          )}
           <div className="flex gap-2">
             <button
               type="button"

@@ -40,7 +40,10 @@ import {
   BanknoteIcon,
   ClipboardCheckIcon,
   BellIcon,
+  UserPlusIcon,
 } from 'lucide-react';
+import { listWebsiteLeads, countNewWebsiteLeads, type WebsiteLead } from '@/lib/leads/queries';
+import { LeadsList } from '@/components/owner/LeadsList';
 import { formatDate } from '@/lib/dates/format';
 
 export const metadata = { title: 'Dashboard' };
@@ -57,6 +60,8 @@ export default async function OwnerHome() {
     pendingRequisitions,
     unreadNotifications,
     unread,
+    newLeads,
+    newLeadCount,
   ] = await Promise.all([
     getOwnerDashboard(),
     getCollectionsSeries(30),
@@ -67,6 +72,10 @@ export default async function OwnerHome() {
     listRequisitionsForDashboard({ statuses: ['submitted'] }),
     listUnreadNotifications(3),
     unreadCount(),
+    // A shared surface degrades rather than fails if the leads read does
+    // (the D-036 rule for dashboards); /owner/leads itself fails loudly.
+    listWebsiteLeads({ status: 'new', limit: 5 }).catch(() => [] as WebsiteLead[]),
+    countNewWebsiteLeads().catch(() => 0),
   ]);
   const rate = d.kpis.collectionRate === null ? '—' : `${Math.round(d.kpis.collectionRate * 100)}%`;
   // Rendered on the server for the first paint; LiveClock takes over on mount.
@@ -154,6 +163,35 @@ export default async function OwnerHome() {
           </span>
         </Link>
       )}
+
+      {/* Website leads (client feedback 2026-11-30): people who left their
+          number on /about-us. Always visible, so the owner knows where to look. */}
+      <Card className="shadow-none">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <UserPlusIcon className="size-4 text-primary" />
+            Website leads
+            {newLeadCount > 0 && <Badge className="ml-1">{newLeadCount} new</Badge>}
+          </CardTitle>
+          <CardDescription>
+            Drivers who want to work with you, and businesses asking for this system.
+          </CardDescription>
+          <CardAction>
+            <Link href="/owner/leads" className="text-sm font-medium text-primary hover:underline">
+              All leads →
+            </Link>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          {newLeads.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No one is waiting for a call. New numbers left on the About us page appear here.
+            </p>
+          ) : (
+            <LeadsList leads={newLeads} />
+          )}
+        </CardContent>
+      </Card>
 
       {d.warnings.length > 0 && (
         <Card className="border-[color:var(--color-warning)]/40 bg-amber-50 shadow-none">

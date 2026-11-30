@@ -5,6 +5,63 @@ business rules (spec §36.18). Newest first.
 
 ---
 
+## D-056 · Ended-but-owing stays open; termination takes a date; the Swahili agreement (2026-11-30)
+
+Migration 0040. Client feedback 2026-11-30 (WhatsApp + a phone call):
+
+- **A term that runs out unpaid is not "completed".** The nightly
+  `contract-completion` job used to complete every active contract past its
+  end date and only *label* the debt (derived "Contract Ended — Outstanding
+  Balance"). Real harm: the rider app takes payments only against an ACTIVE
+  contract, so LEANHARD (320,000), ELISHA (620,000) and GIVEN (280,000) could
+  no longer pay at all. Now `shouldAutoComplete` requires zero outstanding
+  days; an owing contract stays active (still reads "Ended — Outstanding",
+  keeps its late-payment SMS) and is completed the night after its last
+  unpaid day clears. Rider + owner are told once per contract. The three
+  contracts were reopened after deploy (audited).
+- **Termination takes an effective date.** "Stop counting debt from the day
+  the contract was terminated." The owner picks the day the contract ended
+  (today by default, may be backdated, never in the future, never before the
+  start, never on/before a day already paid for — a day paid AHEAD has never
+  blocked termination). `terminate_contract_as_of` does the status change and
+  the cancellation of every unpaid day from that date in ONE transaction
+  (they used to be two app writes, the second unchecked), refuses while an
+  in-flight mobile payment holds a day (0018 guard), and stores
+  `contracts.terminated_on` — a human choice, so it is stored (rule 13); the
+  performance report uses it as its cutoff, falling back to the audit trail
+  for older terminations. Terminate then opens the report.
+- **Performance report** gained what the owner listed: handover date (first
+  assignment), guarantors, photo (rider record, else the original
+  application), full motorcycle identity, "deni lake" (owed now) beside "deni
+  kwa ujumla" (every unpaid day left, which equals owed-at-termination once
+  terminated), and cash RECEIVED per month by payment date beside the days
+  cleared. Reachable from the rider page.
+- **Guarantors are owner-editable** on the rider page (NIDA encrypted, never
+  echoed). convert-to-rider now links the application's guarantor; 0040
+  backfilled the two converted riders (3 guarantors). No hand-entered rider
+  had one before.
+- **The Swahili agreement** (`/api/contracts/[id]/mkataba`) reproduces the
+  client's GEAFA paper contract, filled from the system: amount in figures and
+  Swahili words ("10,000/= (Elfu kumi)"), Swahili dates and clock time, term
+  measured from the printed dates, cadence per schedule, ID number + ID card
+  image when uploaded (JPEG/PNG; else "on file" / blank line), guarantor
+  block, witnesses (owner side defaults to Johari G. Ng'umbi + Daud
+  Ambakisye Mwakatika; driver side typed per contract), condition at handover.
+  It decrypts identity numbers, so it is `pii.reveal` (owner only) and every
+  print is audited. Generated per request, never stored. Hyphenation is
+  disabled in react-pdf (it split "JACK-SON").
+- **/about-us + website leads.** A public, mobile-first page: what the
+  business is, the ledger as a product other fleet owners can get (call /
+  WhatsApp +255 753 522 155), a "leave your number" form for drivers, and the
+  line that all job openings will be announced on the site, with "CV yako"
+  linking to www.cvchapchap.com. Leads go to `website_leads` (service-role
+  writes only, rate-limited 5/h/IP, honeypot) and appear on the owner
+  dashboard and `/owner/leads`. No SMS, by the owner's choice.
+- **Not changed:** staff SMS sign-in codes. The owner said he no longer gets
+  codes; the switch is on and codes deliver (Daudi used one on 30/11). The
+  owner simply has not signed in since 30/10 — a verified session lasts until
+  sign-out. Left as is, per the owner.
+
 ## D-055 · A pause frees the motorcycle and stops the debt; live contracts can change frequency (2026-10-30)
 
 Migration 0039. Three client reports (2026-10-29):

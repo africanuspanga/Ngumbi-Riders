@@ -1,10 +1,11 @@
 import 'server-only';
 
-import { Document, Page, Text, View, StyleSheet, renderToBuffer } from '@react-pdf/renderer';
+import { Document, Page, Text, View, Image, StyleSheet, renderToBuffer } from '@react-pdf/renderer';
 import { formatTZS } from '@/lib/money/format';
 import { formatDate, formatDateTime, formatLongDate } from '@/lib/dates/format';
 import { GRADE_LABELS, PAYMENT_METHOD_LABELS, SCHEDULE_LABELS } from './performance';
 import type { ContractPerformanceReport } from './performance-queries';
+import type { PdfImage } from '@/lib/riders/images';
 
 /*
  * Printable rider performance report (client request 2026-10-23). Same house
@@ -51,6 +52,9 @@ const s = StyleSheet.create({
   signRow: { flexDirection: 'row', gap: 30, marginTop: 28 },
   signBox: { flex: 1, borderTopWidth: 0.75, borderTopColor: INK, paddingTop: 4, fontSize: 8.5, color: MUTED },
   footer: { marginTop: 18, fontSize: 7.5, color: MUTED, textAlign: 'center' },
+  photo: { width: 74, height: 90, objectFit: 'cover', borderWidth: 0.75, borderColor: RULE },
+  photoEmpty: { width: 74, height: 90, borderWidth: 0.75, borderColor: RULE, justifyContent: 'center', alignItems: 'center' },
+  photoEmptyText: { fontSize: 7, color: MUTED, textAlign: 'center', paddingHorizontal: 4 },
 });
 
 function Field({ label, value, style }: { label: string; value: string; style?: (typeof s)[keyof typeof s] }) {
@@ -70,9 +74,11 @@ function monthLabel(month: string): string {
 export async function renderPerformancePdf(
   report: ContractPerformanceReport,
   generatedByName: string,
+  photo: { image: PdfImage | null; onFile: boolean } = { image: null, onFile: false },
 ): Promise<Buffer> {
   const p = report.performance;
   const ended = report.terminatedOn !== null;
+  const moto = report.motorcycle;
 
   const doc = (
     <Document title={`Performance report ${report.contractNumber}`} author="Ng'umbi Riders">
@@ -92,21 +98,24 @@ export async function renderPerformancePdf(
             <Text style={s.sectionTitle}>RIDER AND CONTRACT</Text>
           </View>
           <View style={s.cols}>
+            {photo.image ? (
+              // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf's Image is a PDF primitive; it has no alt attribute
+              <Image style={s.photo} src={photo.image} />
+            ) : (
+              <View style={s.photoEmpty}>
+                <Text style={s.photoEmptyText}>
+                  {photo.onFile ? 'Photo on file (not printable format)' : 'No photo uploaded'}
+                </Text>
+              </View>
+            )}
             <View style={s.col}>
               <Field label="Rider" value={report.rider.name} style={s.bold} />
               <Field label="Rider number" value={report.rider.riderNumber} />
               <Field label="Phone" value={report.rider.phone ?? '—'} />
-              <Field
-                label="Motorcycle"
-                value={
-                  report.motorcycle
-                    ? `${report.motorcycle.code}${report.motorcycle.registration ? ` · ${report.motorcycle.registration}` : ''}`
-                    : '—'
-                }
-              />
+              <Field label="Handed motorcycle" value={formatLongDate(report.handoverDate)} style={s.bold} />
             </View>
             <View style={s.col}>
-              <Field label="Started" value={formatLongDate(report.startDate)} style={s.bold} />
+              <Field label="Payments started" value={formatLongDate(report.startDate)} />
               <Field
                 label={ended ? 'Terminated' : 'Report date'}
                 value={formatLongDate(p.cutoffDate)}
@@ -122,15 +131,57 @@ export async function renderPerformancePdf(
           </View>
         </View>
 
+        <View style={s.section}>
+          <View style={s.sectionBar}>
+            <Text style={s.sectionTitle}>MOTORCYCLE AND GUARANTORS · PIKIPIKI NA WADHAMINI</Text>
+          </View>
+          <View style={s.cols}>
+            <View style={s.col}>
+              {moto ? (
+                <>
+                  <Field label="Make / model" value={[moto.make, moto.model].filter(Boolean).join(' ') || '—'} style={s.bold} />
+                  <Field label="Registration" value={moto.registration ?? 'not registered yet'} />
+                  <Field label="Code" value={moto.code} />
+                  <Field label="Chassis" value={moto.chassisNumber ?? '—'} />
+                  <Field label="Engine" value={moto.engineNumber ?? '—'} />
+                  <Field label="Colour" value={moto.colour ?? '—'} />
+                </>
+              ) : (
+                <Field label="Motorcycle" value="—" />
+              )}
+            </View>
+            <View style={s.col}>
+              {report.guarantors.length > 0 ? (
+                report.guarantors.map((g, i) => (
+                  <View key={i} style={{ marginBottom: 4 }}>
+                    <Field label={`Guarantor ${i + 1}`} value={g.name} style={s.bold} />
+                    <Field label="Phone" value={g.phone ?? '—'} />
+                    {g.relationship ? <Field label="Relationship" value={g.relationship} /> : null}
+                    {g.residence ? <Field label="Residence" value={g.residence} /> : null}
+                  </View>
+                ))
+              ) : (
+                <Field label="Guarantor" value="None recorded" />
+              )}
+            </View>
+          </View>
+        </View>
+
         <View style={s.kpis}>
           <View style={s.kpi}>
             <Text style={s.kpiLabel}>TOTAL PAID</Text>
             <Text style={[s.kpiValue, { color: GREEN }]}>{formatTZS(p.totalPaid)}</Text>
           </View>
           <View style={s.kpi}>
-            <Text style={s.kpiLabel}>{ended ? 'OWED AT TERMINATION' : 'OUTSTANDING'}</Text>
+            <Text style={s.kpiLabel}>{ended ? 'OWED AT TERMINATION' : 'OWED NOW · DENI LAKE'}</Text>
             <Text style={[s.kpiValue, { color: p.outstandingValue > 0 ? RED : GREEN }]}>
               {formatTZS(p.outstandingValue)}
+            </Text>
+          </View>
+          <View style={s.kpi}>
+            <Text style={s.kpiLabel}>TOTAL DEBT · DENI KWA UJUMLA</Text>
+            <Text style={[s.kpiValue, { color: report.totalRemaining > 0 ? RED : GREEN }]}>
+              {formatTZS(report.totalRemaining)}
             </Text>
           </View>
           <View style={s.kpi}>
@@ -183,14 +234,16 @@ export async function renderPerformancePdf(
             </View>
             <View style={s.th} fixed>
               <Text style={[s.thText, { flex: 2 }]}>Month</Text>
-              <Text style={[s.thText, s.right, { flex: 2 }]}>Expected</Text>
-              <Text style={[s.thText, s.right, { flex: 2 }]}>Paid</Text>
-              <Text style={[s.thText, s.right, { flex: 2 }]}>Outstanding</Text>
+              <Text style={[s.thText, s.right, { flex: 2 }]}>Due that month</Text>
+              <Text style={[s.thText, s.right, { flex: 2 }]}>Cash received</Text>
+              <Text style={[s.thText, s.right, { flex: 2 }]}>Days cleared</Text>
+              <Text style={[s.thText, s.right, { flex: 2 }]}>Still unpaid</Text>
             </View>
             {p.months.map((m) => (
               <View key={m.month} style={s.tr} wrap={false}>
                 <Text style={[s.td, { flex: 2 }]}>{monthLabel(m.month)}</Text>
                 <Text style={[s.td, s.right, { flex: 2 }]}>{formatTZS(m.expected)}</Text>
+                <Text style={[s.td, s.right, { flex: 2 }, s.green]}>{formatTZS(m.received)}</Text>
                 <Text style={[s.td, s.right, { flex: 2 }]}>{formatTZS(m.settled)}</Text>
                 <Text style={[s.td, s.right, { flex: 2 }, m.outstanding > 0 ? s.red : {}]}>
                   {formatTZS(m.outstanding)}
@@ -200,6 +253,7 @@ export async function renderPerformancePdf(
             <View style={[s.tr, { borderBottomWidth: 0 }]}>
               <Text style={[s.td, s.bold, { flex: 2 }]}>Total</Text>
               <Text style={[s.td, s.right, s.bold, { flex: 2 }]}>{formatTZS(p.expectedValue)}</Text>
+              <Text style={[s.td, s.right, s.bold, { flex: 2 }]}>{formatTZS(p.totalPaid)}</Text>
               <Text style={[s.td, s.right, s.bold, { flex: 2 }]}>{formatTZS(p.settledValue)}</Text>
               <Text style={[s.td, s.right, { flex: 2 }, p.outstandingValue > 0 ? s.red : s.bold]}>
                 {formatTZS(p.outstandingValue)}

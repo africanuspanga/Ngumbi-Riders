@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { serverEnv, clientEnv } from '@/lib/env';
 import { fetchAllPages, chunkIds } from '@/lib/supabase/fetch-all';
 import { localDateString } from '@/lib/dates/tz';
+import { shouldAutoComplete } from '@/lib/contracts/status';
 import { computeObligationTransitions, type TransitionObligation } from '@/lib/obligations/transitions';
 import { notifyRider, notifyOwner, createNotification } from '@/lib/notifications/service';
 import { planLateReminders, ownerWarningDigest, type LateRiderInput } from '@/lib/reminders/late-payment';
@@ -191,7 +192,7 @@ export const contractCompletionTask: CronTask = async () => {
     { label: 'contract-completion select' },
   );
   if (due.length === 0) {
-    return { completed: 0, withArrears: 0, notifyErrors: 0, awaitingReview: 0 };
+    return { completed: 0, endedOwing: 0, notifyErrors: 0, awaitingReview: 0 };
   }
 
   /*
@@ -224,31 +225,55 @@ export const contractCompletionTask: CronTask = async () => {
 
   const awaitingReview = underReview.size;
   due = due.filter((c) => !underReview.has(c.id));
-  if (due.length === 0) return { completed: 0, withArrears: 0, notifyErrors: 0, awaitingReview };
+  if (due.length === 0) return { completed: 0, endedOwing: 0, notifyErrors: 0, awaitingReview };
 
-  // Which of them still owe money? Read BEFORE the status flip so the
-  // notification tells the owner the truth (chunked: an .in() with hundreds of
-  // ids builds a querystring upstream proxies reject — D-033).
-  const owing = new Set<string>();
+  // Which of them still owe money, and how much? Chunked: an .in() with
+  // hundreds of ids builds a querystring upstream proxies reject (D-033).
+  const owedBy = new Map<string, { count: number; value: number }>();
   for (const ids of chunkIds(due.map((c) => c.id))) {
-    const rows = await fetchAllPages<{ contract_id: string }>(
+    const rows = await fetchAllPages<{ id: string; contract_id: string; amount_due: number }>(
       (from, to) =>
         admin
           .from('payment_obligations')
-          .select('contract_id')
+          .select('id, contract_id, amount_due')
           .in('contract_id', ids)
           .in('status', ['scheduled', 'due', 'overdue'])
           .order('contract_id', { ascending: true })
+          .order('id', { ascending: true })
           .range(from, to),
       { label: 'contract-completion arrears' },
     );
-    for (const r of rows) owing.add(r.contract_id);
+    for (const r of rows) {
+      const o = owedBy.get(r.contract_id) ?? { count: 0, value: 0 };
+      o.count += 1;
+      o.value += r.amount_due;
+      owedBy.set(r.contract_id, o);
+    }
   }
+
+  /*
+   * ONLY a contract with nothing left to pay is completed (client report
+   * 2026-11-30). A term that ran out unpaid used to be closed here as
+   * "completed" — and since the rider app only takes payments against an
+   * ACTIVE contract, the rider could then no longer pay what they owed. Those
+   * contracts now stay active (they read "Contract Ended — Outstanding
+   * Balance", derived), keep their late-payment reminders, and are completed by
+   * this same job the night after their last unpaid day is cleared.
+   */
+  const completable = due.filter((c) =>
+    shouldAutoComplete({
+      status: 'active',
+      endDate: c.end_date,
+      outstandingCount: owedBy.get(c.id)?.count ?? 0,
+      today,
+    }),
+  );
+  const endedOwing = due.filter((c) => (owedBy.get(c.id)?.count ?? 0) > 0);
 
   // Conditional on status='active' so a contract terminated between the read
   // and this write is not resurrected as merely "completed".
   const completed: string[] = [];
-  for (const ids of chunkIds(due.map((c) => c.id))) {
+  for (const ids of chunkIds(completable.map((c) => c.id))) {
     const { data: updated, error } = await admin
       .from('contracts')
       .update({ status: 'completed' })
@@ -265,14 +290,11 @@ export const contractCompletionTask: CronTask = async () => {
   let notifyErrors = 0;
   for (const id of completed) {
     const c = byId.get(id)!;
-    const hasArrears = owing.has(id);
     try {
       await notifyRider(c.rider_id, {
-        type: hasArrears ? 'contract_ended_outstanding' : 'contract_completed',
-        title: hasArrears ? 'Mkataba umeisha — una deni' : 'Mkataba umekamilika',
-        body: hasArrears
-          ? 'Muda wa mkataba wako umeisha lakini bado una malipo ambayo hayajakamilika.'
-          : 'Hongera! Umekamilisha mkataba wako.',
+        type: 'contract_completed',
+        title: 'Mkataba umekamilika',
+        body: 'Hongera! Umekamilisha mkataba wako.',
         deepLink: '/rider',
         dedupeKey: `contract_completed:${id}`,
       });
@@ -281,23 +303,50 @@ export const contractCompletionTask: CronTask = async () => {
     }
   }
 
-  const withArrears = completed.filter((id) => owing.has(id)).length;
-  try {
-    await notifyOwner({
-      type: 'contracts_completed',
-      title: 'Mikataba imekamilika',
-      body:
-        withArrears > 0
-          ? `${completed.length} contract(s) reached their end date; ${withArrears} still have an outstanding balance.`
-          : `${completed.length} contract(s) reached their end date and are now complete.`,
-      deepLink: '/owner/contracts',
-      dedupeKey: `contracts_completed:${today}`,
-    });
-  } catch {
-    notifyErrors++;
+  // Ended but still owing: told ONCE per contract (the dedupe key), not every
+  // night the contract stays open.
+  for (const c of endedOwing) {
+    const owed = owedBy.get(c.id)!;
+    try {
+      await notifyRider(c.rider_id, {
+        type: 'contract_ended_outstanding',
+        title: 'Muda wa mkataba umeisha — bado una deni',
+        body: `Muda wa mkataba wako umeisha lakini bado unadaiwa siku ${owed.count} (TZS ${owed.value.toLocaleString('en-US')}). Endelea kulipa ili kukamilisha mkataba wako.`,
+        deepLink: '/rider/pay',
+        dedupeKey: `contract_ended_outstanding:${c.id}`,
+      });
+      await notifyOwner({
+        type: 'contract_ended_outstanding',
+        title: `${c.contract_number}: muda umeisha, bado anadaiwa`,
+        body: `${c.contract_number} reached its end date on ${c.end_date} with ${owed.count} unpaid day(s) (TZS ${owed.value.toLocaleString('en-US')}). It stays open so the rider can keep paying, and completes automatically once paid.`,
+        deepLink: `/owner/contracts/${c.id}`,
+        dedupeKey: `contract_ended_outstanding:${c.id}`,
+      });
+    } catch {
+      notifyErrors++;
+    }
   }
 
-  return { completed: completed.length, withArrears, notifyErrors, awaitingReview };
+  if (completed.length > 0) {
+    try {
+      await notifyOwner({
+        type: 'contracts_completed',
+        title: 'Mikataba imekamilika',
+        body: `${completed.length} contract(s) reached their end date fully paid and are now complete.`,
+        deepLink: '/owner/contracts',
+        dedupeKey: `contracts_completed:${today}`,
+      });
+    } catch {
+      notifyErrors++;
+    }
+  }
+
+  return {
+    completed: completed.length,
+    endedOwing: endedOwing.length,
+    notifyErrors,
+    awaitingReview,
+  };
 };
 
 /** Pending Snippe reconciliation (spec §12.5): resolves missed webhooks. */

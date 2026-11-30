@@ -838,6 +838,7 @@ export type Database = {
       }
       contracts: {
         Row: {
+          agreement_details: Json | null
           assignment_id: string | null
           completion_request_id: string | null
           contract_number: string
@@ -880,9 +881,11 @@ export type Database = {
           start_date: string | null
           status: Database["public"]["Enums"]["contract_status"]
           template_version: number | null
+          terminated_on: string | null
           updated_at: string
         }
         Insert: {
+          agreement_details?: Json | null
           assignment_id?: string | null
           completion_request_id?: string | null
           contract_number: string
@@ -925,9 +928,11 @@ export type Database = {
           start_date?: string | null
           status?: Database["public"]["Enums"]["contract_status"]
           template_version?: number | null
+          terminated_on?: string | null
           updated_at?: string
         }
         Update: {
+          agreement_details?: Json | null
           assignment_id?: string | null
           completion_request_id?: string | null
           contract_number?: string
@@ -970,6 +975,7 @@ export type Database = {
           start_date?: string | null
           status?: Database["public"]["Enums"]["contract_status"]
           template_version?: number | null
+          terminated_on?: string | null
           updated_at?: string
         }
         Relationships: [
@@ -3482,6 +3488,45 @@ export type Database = {
         }
         Relationships: []
       }
+      website_leads: {
+        Row: {
+          contacted_at: string | null
+          contacted_by: string | null
+          created_at: string
+          full_name: string
+          id: string
+          ip: string | null
+          kind: string
+          message: string | null
+          phone: string
+          status: string
+        }
+        Insert: {
+          contacted_at?: string | null
+          contacted_by?: string | null
+          created_at?: string
+          full_name: string
+          id?: string
+          ip?: string | null
+          kind: string
+          message?: string | null
+          phone: string
+          status?: string
+        }
+        Update: {
+          contacted_at?: string | null
+          contacted_by?: string | null
+          created_at?: string
+          full_name?: string
+          id?: string
+          ip?: string | null
+          kind?: string
+          message?: string | null
+          phone?: string
+          status?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -3517,7 +3562,6 @@ export type Database = {
       is_accountant: { Args: never; Returns: boolean }
       is_owner: { Args: never; Returns: boolean }
       is_staff: { Args: never; Returns: boolean }
-      staff_session_ok: { Args: never; Returns: boolean }
       postpone_day_for_contract_pause: {
         Args: {
           p_due_at: string
@@ -3537,6 +3581,15 @@ export type Database = {
         }
         Returns: string
       }
+      record_completed_payment: {
+        Args: {
+          p_completed_at: string
+          p_obligation_ids: string[]
+          p_payment_id: string
+          p_receipt_number: string
+        }
+        Returns: undefined
+      }
       reschedule_contract_obligations: {
         Args: {
           p_actor: string
@@ -3553,17 +3606,13 @@ export type Database = {
         }
         Returns: Json
       }
-      record_completed_payment: {
-        Args: {
-          p_completed_at: string
-          p_obligation_ids: string[]
-          p_payment_id: string
-          p_receipt_number: string
-        }
-        Returns: undefined
-      }
       show_limit: { Args: never; Returns: number }
       show_trgm: { Args: { "": string }; Returns: string[] }
+      staff_session_ok: { Args: never; Returns: boolean }
+      terminate_contract_as_of: {
+        Args: { p_contract_id: string; p_effective: string }
+        Returns: Json
+      }
       unlock_contract_for_amendment: {
         Args: { p_contract_id: string; p_reason: string }
         Returns: undefined
@@ -3690,6 +3739,62 @@ export type Database = {
   }
   storage: {
     Tables: {
+      bucket_lifecycle_states: {
+        Row: {
+          bucket_id: string
+          claim_id: string | null
+          claim_until: string | null
+          continuation: Json | null
+          failure_count: number
+          generation: string | null
+          last_completed_at: string | null
+          last_error: Json | null
+          last_result: Json | null
+          last_started_at: string | null
+          last_success_at: string | null
+          next_run_at: string | null
+          updated_at: string
+        }
+        Insert: {
+          bucket_id: string
+          claim_id?: string | null
+          claim_until?: string | null
+          continuation?: Json | null
+          failure_count?: number
+          generation?: string | null
+          last_completed_at?: string | null
+          last_error?: Json | null
+          last_result?: Json | null
+          last_started_at?: string | null
+          last_success_at?: string | null
+          next_run_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          bucket_id?: string
+          claim_id?: string | null
+          claim_until?: string | null
+          continuation?: Json | null
+          failure_count?: number
+          generation?: string | null
+          last_completed_at?: string | null
+          last_error?: Json | null
+          last_result?: Json | null
+          last_started_at?: string | null
+          last_success_at?: string | null
+          next_run_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bucket_lifecycle_states_bucket_id_fkey"
+            columns: ["bucket_id"]
+            isOneToOne: true
+            referencedRelation: "buckets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       buckets: {
         Row: {
           allowed_mime_types: string[] | null
@@ -3789,6 +3894,30 @@ export type Database = {
           id?: string
           type?: Database["storage"]["Enums"]["buckettype"]
           updated_at?: string
+        }
+        Relationships: []
+      }
+      lifecycle_abandoned_artifacts: {
+        Row: {
+          attempted_at: string
+          bucket_id: string
+          key: string
+          name: string
+          version: string | null
+        }
+        Insert: {
+          attempted_at?: string
+          bucket_id: string
+          key: string
+          name: string
+          version?: string | null
+        }
+        Update: {
+          attempted_at?: string
+          bucket_id?: string
+          key?: string
+          name?: string
+          version?: string | null
         }
         Relationships: []
       }
@@ -4037,6 +4166,14 @@ export type Database = {
         Args: { bucketid: string; metadata: Json; name: string; owner: string }
         Returns: undefined
       }
+      delete_lifecycle_objects: {
+        Args: { object_ids: string[] }
+        Returns: {
+          id: string
+          is_delete_marker: boolean
+          metadata: Json
+        }[]
+      }
       extension: { Args: { name: string }; Returns: string }
       filename: { Args: { name: string }; Returns: string }
       foldername: { Args: { name: string }; Returns: string[] }
@@ -4095,6 +4232,10 @@ export type Database = {
         }[]
       }
       operation: { Args: never; Returns: string }
+      reconcile_lifecycle_state: {
+        Args: { policy_changed: boolean; target_bucket_id: string }
+        Returns: undefined
+      }
       search: {
         Args: {
           bucketname: string

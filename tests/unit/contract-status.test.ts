@@ -67,22 +67,35 @@ describe('contract status derivation (spec #8)', () => {
   });
 
   describe('shouldAutoComplete', () => {
-    it('completes an active contract whose end date has passed', () => {
-      expect(shouldAutoComplete({ status: 'active', endDate: '2026-07-28', today: TODAY })).toBe(true);
+    const base = { outstandingCount: 0, today: TODAY };
+
+    it('completes an active, fully paid contract whose end date has passed', () => {
+      expect(shouldAutoComplete({ ...base, status: 'active', endDate: '2026-07-28' })).toBe(true);
     });
 
     it('does not complete on the final day of the term', () => {
-      expect(shouldAutoComplete({ status: 'active', endDate: TODAY, today: TODAY })).toBe(false);
+      expect(shouldAutoComplete({ ...base, status: 'active', endDate: TODAY })).toBe(false);
+    });
+
+    // Client report 2026-11-30: a term that ran out unpaid was closed as
+    // finished, and the rider could then no longer pay at all.
+    it('keeps a contract open while any payment day is still unpaid', () => {
+      expect(
+        shouldAutoComplete({ ...base, status: 'active', endDate: '2026-07-01', outstandingCount: 1 }),
+      ).toBe(false);
+      expect(
+        shouldAutoComplete({ ...base, status: 'active', endDate: '2025-01-01', outstandingCount: 62 }),
+      ).toBe(false);
     });
 
     it('leaves paused, draft and already-ended contracts alone', () => {
       for (const status of ['paused', 'draft', 'completed', 'terminated', 'cancelled', 'scheduled'] as const) {
-        expect(shouldAutoComplete({ status, endDate: '2020-01-01', today: TODAY })).toBe(false);
+        expect(shouldAutoComplete({ ...base, status, endDate: '2020-01-01' })).toBe(false);
       }
     });
 
     it('ignores a contract with no end date', () => {
-      expect(shouldAutoComplete({ status: 'active', endDate: null, today: TODAY })).toBe(false);
+      expect(shouldAutoComplete({ ...base, status: 'active', endDate: null })).toBe(false);
     });
   });
 });

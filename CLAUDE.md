@@ -37,6 +37,38 @@ Stack: **Next.js 16.2** (App Router, React 19) · TypeScript · **Tailwind v4** 
 
 ## 2. Current status — LIVE DB provisioned (2026-07-09); go-live in progress
 
+**🆕 2026-11-30: CLIENT-FEEDBACK BUILD #7 (migration `0040` APPLIED LIVE, D-056).**
+The owner's WhatsApp list + a phone call, all in one round:
+1. **Ended-but-owing contracts stay open.** The nightly job completed every
+   contract past its end date, debt or not — and the rider app only takes
+   payments on an ACTIVE contract, so 3 riders could not pay (LEANHARD
+   NGR-C-0001 320k, ELISHA NGR-C-0002 620k, GIVEN NGR-C-0004 280k). Now only
+   a fully paid contract completes; those 3 are reopened after the deploy.
+2. **Terminate takes a date** (`terminate_contract_as_of`, one transaction):
+   unpaid days from that date are cancelled, earlier ones stay owed;
+   backdating allowed, never before a paid day. Then the report opens.
+   `contracts.terminated_on` is the report's cutoff. VIKTA (NGR-C-0008) can
+   now be terminated as of 19/10 from the contract page (dry run: 640,000
+   stays owed, 388 future days cancelled).
+3. **Performance report**: photo, guarantors, handover date, full motorcycle,
+   "deni lake" vs "deni kwa ujumla", cash received per month. Link on the
+   rider page. **Guarantors are editable on the rider page** (none of the
+   hand-entered riders had one; convert-to-rider now links them).
+4. **Swahili agreement** — "Download Mkataba (PDF)" on the contract page, the
+   client's GEAFA layout filled from the system (ID number + ID card image
+   when uploaded, amount in Swahili words, witnesses, condition). Owner only
+   (`pii.reveal`), every print audited. Missing data is listed beside the
+   button (most motorcycles lack chassis/engine/colour in the system).
+5. **`/about-us`** (public, sw/en): the business, the system for other fleet
+   owners (call/WhatsApp +255 753 522 155), a "leave your number" form →
+   **Website leads** card on the owner dashboard + `/owner/leads`, the
+   recruitment line with a link to www.cvchapchap.com.
+6. Staff SMS codes: **unchanged** — they work; the owner's session from 30/10
+   simply never expired.
+Verified: 708 unit tests (+20), typecheck, lint, build, smoke (owner +
+accountant pages), PDFs fetched as owner (accountant gets 403 on the
+agreement), leads API exercised (test row deleted).
+
 **🆕 2026-10-30: ANDROID APP (`mobile/`, Expo SDK 58).** A native shell
 (react-native-webview) around the live site, opening at the new `/app` route
 (redirects by role). Web deploys update the app; a new APK is needed only for

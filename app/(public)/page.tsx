@@ -37,7 +37,15 @@ export default async function LandingPage() {
             {c('appName')}
           </span>
         </Link>
-        <LanguageSwitcher />
+        <div className="flex items-center gap-3">
+          <Link
+            href="/about-us"
+            className="text-sm font-medium text-primary-dark underline-offset-2 hover:underline"
+          >
+            {t('about')}
+          </Link>
+          <LanguageSwitcher />
+        </div>
       </header>
 
       <section className="mx-auto grid max-w-5xl gap-10 px-5 pb-12 pt-12 md:grid-cols-[1.15fr_1fr] md:items-center md:pt-20">
@@ -122,9 +130,14 @@ export default async function LandingPage() {
             {t('login')}
           </Link>
         </span>
-        <Link href="/login/owner" className="underline-offset-2 hover:underline">
-          {t('staff')}
-        </Link>
+        <span className="flex gap-4">
+          <Link href="/about-us" className="underline-offset-2 hover:underline">
+            {t('about')}
+          </Link>
+          <Link href="/login/owner" className="underline-offset-2 hover:underline">
+            {t('staff')}
+          </Link>
+        </span>
       </footer>
     </main>
   );

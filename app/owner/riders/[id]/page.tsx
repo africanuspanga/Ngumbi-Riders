@@ -9,6 +9,7 @@ import { StatementSummary } from '@/components/payments/StatementView';
 import { listAvailableMotorcycles } from '@/lib/motorcycles/queries';
 import { RiderProfileView } from '@/components/riders/RiderProfileView';
 import { formatDate } from '@/lib/dates/format';
+import { GuarantorManager } from '@/components/riders/GuarantorManager';
 import {
   RiderStatusActions,
   RiderRevealSecrets,
@@ -41,6 +42,13 @@ export default async function RiderDetailPage({
   ]);
   if (!profile || !rider) notFound();
 
+  // The report needs an activated contract — a draft has no payment history.
+  const reportContract =
+    profile.contract &&
+    !['draft', 'awaiting_signatures', 'cancelled'].includes(profile.contract.status)
+      ? profile.contract
+      : null;
+
   const motoOptions = motorcycles.map((m) => ({
     id: m.id,
     registration_number: m.registration_number,
@@ -53,12 +61,24 @@ export default async function RiderDetailPage({
         <Link href="/owner/riders" className="text-sm font-medium text-muted-foreground">
           ← Riders
         </Link>
-        <Link
-          href={`/owner/riders/${id}/edit`}
-          className="rounded-(--radius-card) border border-border bg-white px-4 py-2 text-sm font-semibold text-primary-dark hover:bg-surface"
-        >
-          Edit rider information
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          {/* "Report ya utendaji kwa boda boda" (client request 2026-11-30):
+              one click from the rider to their performance report. */}
+          {reportContract && (
+            <Link
+              href={`/owner/contracts/${reportContract.id}/performance`}
+              className="rounded-(--radius-card) bg-primary px-4 py-2 text-sm font-semibold text-white hover:bg-primary-hover"
+            >
+              Performance report
+            </Link>
+          )}
+          <Link
+            href={`/owner/riders/${id}/edit`}
+            className="rounded-(--radius-card) border border-border bg-white px-4 py-2 text-sm font-semibold text-primary-dark hover:bg-surface"
+          >
+            Edit rider information
+          </Link>
+        </div>
       </div>
 
       {rider.complianceWarnings.length > 0 && (
@@ -96,6 +116,10 @@ export default async function RiderDetailPage({
           </Link>
         )}
       </section>
+
+      <Section title="Guarantors · Wadhamini">
+        <GuarantorManager riderId={profile.id} guarantors={profile.guarantors} />
+      </Section>
 
       <Section title="Sensitive identifiers">
         <RiderRevealSecrets id={profile.id} />

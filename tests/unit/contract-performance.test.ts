@@ -81,8 +81,31 @@ describe('contract performance report', () => {
       payments: [],
     });
     expect(p.months).toEqual([
-      { month: '2026-09', expected: 10_000, settled: 10_000, outstanding: 0 },
-      { month: '2026-10', expected: 10_000, settled: 0, outstanding: 10_000 },
+      { month: '2026-09', expected: 10_000, settled: 10_000, outstanding: 0, received: 0 },
+      { month: '2026-10', expected: 10_000, settled: 0, outstanding: 10_000, received: 0 },
+    ]);
+  });
+
+  // "In month X he paid TZS Y" (client request 2026-11-30): cash by the month
+  // it was HANDED OVER, which differs from the days it cleared when late.
+  it('reports cash received per month by payment date, including a month with no days due', () => {
+    const p = computeContractPerformance({
+      startDate: '2026-09-29',
+      cutoffDate: '2026-11-05',
+      obligations: [
+        ob('2026-09-29', 'paid', '2026-10-02'),
+        ob('2026-09-30', 'paid', '2026-10-02'),
+        ob('2026-10-01', 'overdue'),
+      ],
+      payments: [
+        { amount: 20_000, date: '2026-10-02', method: 'cash' },
+        { amount: 5_000, date: '2026-11-03', method: 'mobile_money' },
+      ],
+    });
+    expect(p.months).toEqual([
+      { month: '2026-09', expected: 20_000, settled: 20_000, outstanding: 0, received: 0 },
+      { month: '2026-10', expected: 10_000, settled: 0, outstanding: 10_000, received: 20_000 },
+      { month: '2026-11', expected: 0, settled: 0, outstanding: 0, received: 5_000 },
     ]);
   });
 

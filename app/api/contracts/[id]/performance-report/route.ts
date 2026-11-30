@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { checkPermission } from '@/lib/auth/session';
 import { getContractPerformanceReport } from '@/lib/contracts/performance-queries';
 import { renderPerformancePdf } from '@/lib/contracts/performance-pdf';
+import { riderImageForPdf } from '@/lib/riders/images';
 
 /*
  * Printable rider performance report for one contract (client request
@@ -21,7 +22,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const report = await getContractPerformanceReport(id);
   if (!report) return NextResponse.json({ error: 'not_found' }, { status: 404 });
 
-  const pdf = await renderPerformancePdf(report, actor.fullName ?? 'Ng’umbi Riders');
+  const photo = await riderImageForPdf(report.rider.id, 'photo');
+  const pdf = await renderPerformancePdf(report, actor.fullName ?? 'Ng’umbi Riders', photo);
   return new NextResponse(pdf as unknown as BodyInit, {
     headers: {
       'content-type': 'application/pdf',

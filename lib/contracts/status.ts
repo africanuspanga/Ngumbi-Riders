@@ -45,17 +45,29 @@ export type ContractStatusInput = {
 };
 
 /**
- * True when an activated contract's term has finished and it should be moved to
- * `completed` by the nightly job. Paused contracts are deliberately excluded:
- * the owner suspended them on purpose and must decide how they end.
+ * True when an activated contract's term has finished AND nothing is left to
+ * pay, so the nightly job may move it to `completed`. Paused contracts are
+ * deliberately excluded: the owner suspended them on purpose and must decide
+ * how they end.
+ *
+ * A contract whose term ran out with days still unpaid is NOT completed (client
+ * report 2026-11-30: "a rider given a 2-week contract who failed to finish the
+ * repayments — the system closes it as finished even though he is overdue").
+ * Closing it did real harm: the rider app only takes payments against an
+ * ACTIVE contract, so the rider could no longer pay what they owed. It stays
+ * active, reads "Contract Ended — Outstanding Balance", keeps its reminders,
+ * and completes the night after the last unpaid day is cleared.
  */
 export function shouldAutoComplete(input: {
   status: ContractStatus;
   endDate: string | null;
+  /** Obligations still owed (scheduled/due/overdue) on the contract. */
+  outstandingCount: number;
   today: string;
 }): boolean {
   if (input.status !== 'active') return false;
   if (!input.endDate) return false;
+  if (input.outstandingCount > 0) return false;
   return input.endDate < input.today;
 }
 

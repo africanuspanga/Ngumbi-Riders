@@ -7,6 +7,7 @@ import {
   type PerformanceGrade,
 } from '@/lib/contracts/performance';
 import type { ContractPerformanceReport } from '@/lib/contracts/performance-queries';
+import { RiderAvatar } from '@/components/riders/RiderAvatar';
 
 /*
  * The rider performance report on screen (client request 2026-10-23). The
@@ -57,13 +58,22 @@ function Stat({
   );
 }
 
-export function PerformanceReportView({ report }: { report: ContractPerformanceReport }) {
+export function PerformanceReportView({
+  report,
+  riderHref,
+}: {
+  report: ContractPerformanceReport;
+  /** Where the guarantors are managed; omitted for viewers who cannot edit. */
+  riderHref?: string;
+}) {
   const p = report.performance;
   const ended = report.terminatedOn !== null;
+  const moto = report.motorcycle;
 
   return (
     <div className="flex flex-col gap-5">
-      <section className="grid gap-4 rounded-(--radius-card) border border-border bg-white p-4 sm:grid-cols-2">
+      <section className="grid gap-4 rounded-(--radius-card) border border-border bg-white p-4 sm:grid-cols-[auto_1fr_1fr]">
+        <RiderAvatar photoUrl={report.rider.photoUrl} name={report.rider.name} size={96} />
         <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5 text-sm">
           <dt className="text-muted-foreground">Rider</dt>
           <dd className="font-semibold">{report.rider.name}</dd>
@@ -79,8 +89,10 @@ export function PerformanceReportView({ report }: { report: ContractPerformanceR
           </dd>
         </dl>
         <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5 text-sm">
-          <dt className="text-muted-foreground">Started</dt>
-          <dd className="font-semibold">{formatLongDate(report.startDate)}</dd>
+          <dt className="text-muted-foreground">Handed motorcycle</dt>
+          <dd className="font-semibold">{formatLongDate(report.handoverDate)}</dd>
+          <dt className="text-muted-foreground">Payments started</dt>
+          <dd>{formatLongDate(report.startDate)}</dd>
           <dt className="text-muted-foreground">
             {ended ? 'Terminated' : 'Report date'}
           </dt>
@@ -107,7 +119,7 @@ export function PerformanceReportView({ report }: { report: ContractPerformanceR
         </p>
       )}
 
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <Stat
           label="Total paid"
           value={formatTZS(p.totalPaid)}
@@ -115,10 +127,20 @@ export function PerformanceReportView({ report }: { report: ContractPerformanceR
           tone="good"
         />
         <Stat
-          label={ended ? 'Owed at termination' : 'Outstanding now'}
+          label={ended ? 'Owed at termination' : 'Owed now · deni lake'}
           value={formatTZS(p.outstandingValue)}
-          hint={`${p.outstandingCount} unpaid payment day${p.outstandingCount === 1 ? '' : 's'}`}
+          hint={`${p.outstandingCount} unpaid payment day${p.outstandingCount === 1 ? '' : 's'} already due`}
           tone={p.outstandingValue > 0 ? 'bad' : 'good'}
+        />
+        <Stat
+          label="Total debt · deni kwa ujumla"
+          value={formatTZS(report.totalRemaining)}
+          hint={
+            ended
+              ? 'nothing more is charged after termination'
+              : `${report.remainingCount} payment day${report.remainingCount === 1 ? '' : 's'} left to finish the contract`
+          }
+          tone={report.totalRemaining > 0 ? 'bad' : 'good'}
         />
         <Stat
           label="Expected to date"
@@ -131,6 +153,58 @@ export function PerformanceReportView({ report }: { report: ContractPerformanceR
           hint={GRADE_LABELS[p.grade]}
           tone={p.collectionRate >= 80 ? 'good' : p.collectionRate < 60 ? 'bad' : undefined}
         />
+      </section>
+
+      <section className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-(--radius-card) border border-border bg-white p-4">
+          <h2 className="font-semibold text-primary-dark">Motorcycle · Pikipiki</h2>
+          {moto ? (
+            <dl className="mt-3 grid grid-cols-[8rem_1fr] gap-y-1.5 text-sm">
+              <dt className="text-muted-foreground">Make / model</dt>
+              <dd className="font-semibold">{[moto.make, moto.model].filter(Boolean).join(' ') || '—'}</dd>
+              <dt className="text-muted-foreground">Registration</dt>
+              <dd className="font-mono">{moto.registration ?? 'not registered yet'}</dd>
+              <dt className="text-muted-foreground">Code</dt>
+              <dd className="font-mono">{moto.code}</dd>
+              <dt className="text-muted-foreground">Chassis</dt>
+              <dd className="font-mono">{moto.chassisNumber ?? '—'}</dd>
+              <dt className="text-muted-foreground">Engine</dt>
+              <dd className="font-mono">{moto.engineNumber ?? '—'}</dd>
+              <dt className="text-muted-foreground">Colour</dt>
+              <dd>{moto.colour ?? '—'}</dd>
+            </dl>
+          ) : (
+            <p className="mt-2 text-sm text-muted-foreground">No motorcycle on this contract.</p>
+          )}
+        </div>
+        <div className="rounded-(--radius-card) border border-border bg-white p-4">
+          <h2 className="font-semibold text-primary-dark">Guarantors · Wadhamini</h2>
+          {report.guarantors.length > 0 ? (
+            <ul className="mt-3 flex flex-col gap-2 text-sm">
+              {report.guarantors.map((g, i) => (
+                <li key={i} className="border-b border-border pb-2 last:border-0 last:pb-0">
+                  <p className="font-semibold">{g.name}</p>
+                  <p className="text-muted-foreground">
+                    {[g.phone, g.relationship, g.residence].filter(Boolean).join(' · ') || '—'}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-muted-foreground">
+              No guarantor recorded.
+              {riderHref && (
+                <>
+                  {' '}
+                  <a href={riderHref} className="font-semibold text-primary underline">
+                    Add one on the rider page
+                  </a>
+                  .
+                </>
+              )}
+            </p>
+          )}
+        </div>
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
@@ -195,13 +269,14 @@ export function PerformanceReportView({ report }: { report: ContractPerformanceR
 
       {p.months.length > 0 && (
         <section className="overflow-x-auto rounded-(--radius-card) border border-border bg-white">
-          <table className="w-full min-w-[32rem] text-sm">
+          <table className="w-full min-w-[36rem] text-sm">
             <thead className="border-b border-border text-left text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="px-3 py-2">Month</th>
-                <th className="px-3 py-2 text-right">Expected</th>
-                <th className="px-3 py-2 text-right">Paid</th>
-                <th className="px-3 py-2 text-right">Outstanding</th>
+                <th className="px-3 py-2 text-right">Due that month</th>
+                <th className="px-3 py-2 text-right">Cash received</th>
+                <th className="px-3 py-2 text-right">Days cleared</th>
+                <th className="px-3 py-2 text-right">Still unpaid</th>
               </tr>
             </thead>
             <tbody>
@@ -209,9 +284,10 @@ export function PerformanceReportView({ report }: { report: ContractPerformanceR
                 <tr key={m.month} className="border-b border-border last:border-0">
                   <td className="px-3 py-2">{monthLabel(m.month)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{formatTZS(m.expected)}</td>
-                  <td className="px-3 py-2 text-right tabular-nums text-paid">
-                    {formatTZS(m.settled)}
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums text-paid">
+                    {formatTZS(m.received)}
                   </td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatTZS(m.settled)}</td>
                   <td
                     className={`px-3 py-2 text-right tabular-nums ${m.outstanding > 0 ? 'font-semibold text-overdue' : ''}`}
                   >
