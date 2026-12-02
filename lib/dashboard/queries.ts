@@ -187,6 +187,10 @@ export type RiderHome = {
   motorcycle: { code: string; registration: string | null; model: string | null } | null;
   recentPayments: { id: string; amount: number; status: string; date: string; method: string }[];
   unreadNotifications: number;
+  /** The active contract's cadence, so labels say siku / wiki / mwezi. */
+  cadence: 'daily' | 'selected_weekdays' | 'weekly' | 'monthly' | null;
+  /** True when every unpaid-and-due obligation is the same size. */
+  arrearsUniform: boolean;
 };
 
 export async function getRiderHome(): Promise<RiderHome | null> {
@@ -207,7 +211,7 @@ export async function getRiderHome(): Promise<RiderHome | null> {
 
   const { data: contract } = await supabase
     .from('contracts')
-    .select('id')
+    .select('id, schedule_type')
     .eq('rider_id', riderId)
     .eq('status', 'active')
     .maybeSingle();
@@ -302,6 +306,13 @@ export async function getRiderHome(): Promise<RiderHome | null> {
       }),
     ),
     unreadNotifications: (notifs ?? []).length,
+    cadence: (contract as { schedule_type?: RiderHome['cadence'] } | null)?.schedule_type ?? null,
+    arrearsUniform:
+      new Set(
+        obligations
+          .filter((o) => o.dueDate < today && ['scheduled', 'due', 'overdue'].includes(o.status))
+          .map((o) => o.amountDue),
+      ).size <= 1,
   };
 }
 

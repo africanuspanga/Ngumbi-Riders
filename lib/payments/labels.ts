@@ -53,3 +53,23 @@ export const OBLIGATION_STATUS_LABELS_EN: Record<string, string> = {
   postponed: 'Postponed',
   cancelled: 'Cancelled',
 };
+
+/*
+ * "Madeni: siku 20" was hardcoded — on a monthly contract it told a rider who
+ * owed one month that he owed twenty days (JACOB, 2026-12-02, D-057). The unit
+ * now follows the contract's cadence; when the unpaid obligations are not all
+ * the same size (a calendar that mixes cadences) no unit is claimed at all.
+ */
+export type CadenceForLabel = 'daily' | 'selected_weekdays' | 'weekly' | 'monthly';
+
+export function unpaidCountSw(count: number, cadence: CadenceForLabel | null, uniform = true): string {
+  if (!uniform || !cadence) return `malipo ${count}`;
+  switch (cadence) {
+    case 'weekly':
+      return `wiki ${count}`;
+    case 'monthly':
+      return count === 1 ? 'mwezi 1' : `miezi ${count}`;
+    default:
+      return `siku ${count}`;
+  }
+}

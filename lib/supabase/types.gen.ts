@@ -339,6 +339,153 @@ export type Database = {
           },
         ]
       }
+      cashbook_entries: {
+        Row: {
+          account: string
+          amount: number
+          category: string
+          contract_id: string | null
+          created_at: string
+          created_by: string | null
+          description: string
+          direction: string
+          entry_date: string
+          fund_id: string | null
+          id: string
+          motorcycle_id: string | null
+          payee: string | null
+          reference: string | null
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
+        }
+        Insert: {
+          account: string
+          amount: number
+          category: string
+          contract_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          description: string
+          direction: string
+          entry_date: string
+          fund_id?: string | null
+          id?: string
+          motorcycle_id?: string | null
+          payee?: string | null
+          reference?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+        }
+        Update: {
+          account?: string
+          amount?: number
+          category?: string
+          contract_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          direction?: string
+          entry_date?: string
+          fund_id?: string | null
+          id?: string
+          motorcycle_id?: string | null
+          payee?: string | null
+          reference?: string | null
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cashbook_entries_contract_id_fkey"
+            columns: ["contract_id"]
+            isOneToOne: false
+            referencedRelation: "contracts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cashbook_entries_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cashbook_entries_fund_id_fkey"
+            columns: ["fund_id"]
+            isOneToOne: false
+            referencedRelation: "funds"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cashbook_entries_motorcycle_id_fkey"
+            columns: ["motorcycle_id"]
+            isOneToOne: false
+            referencedRelation: "motorcycles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "cashbook_entries_voided_by_fkey"
+            columns: ["voided_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      category_budgets: {
+        Row: {
+          amount: number
+          category: string
+          created_at: string
+          created_by: string | null
+          id: string
+          month: string
+          note: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          amount: number
+          category: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          month: string
+          note?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          amount?: number
+          category?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          month?: string
+          note?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "category_budgets_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "category_budgets_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       contract_certificates: {
         Row: {
           certificate_number: string
@@ -1328,6 +1475,50 @@ export type Database = {
           },
         ]
       }
+      funds: {
+        Row: {
+          code: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          is_active: boolean
+          name: string
+          source_type: string
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          name: string
+          source_type: string
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean
+          name?: string
+          source_type?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "funds_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       guarantor_documents: {
         Row: {
           created_at: string
@@ -1606,6 +1797,78 @@ export type Database = {
         }
         Relationships: []
       }
+      month_closes: {
+        Row: {
+          action_due: string | null
+          action_owner: string | null
+          bank_balance: number | null
+          cash_on_hand: number | null
+          created_at: string
+          id: string
+          month: string
+          next_action: string | null
+          notes: string | null
+          prepared_at: string | null
+          prepared_by: string | null
+          signed_closing_cash: number | null
+          signed_off_at: string | null
+          signed_off_by: string | null
+          updated_at: string
+          wallet_balance: number | null
+        }
+        Insert: {
+          action_due?: string | null
+          action_owner?: string | null
+          bank_balance?: number | null
+          cash_on_hand?: number | null
+          created_at?: string
+          id?: string
+          month: string
+          next_action?: string | null
+          notes?: string | null
+          prepared_at?: string | null
+          prepared_by?: string | null
+          signed_closing_cash?: number | null
+          signed_off_at?: string | null
+          signed_off_by?: string | null
+          updated_at?: string
+          wallet_balance?: number | null
+        }
+        Update: {
+          action_due?: string | null
+          action_owner?: string | null
+          bank_balance?: number | null
+          cash_on_hand?: number | null
+          created_at?: string
+          id?: string
+          month?: string
+          next_action?: string | null
+          notes?: string | null
+          prepared_at?: string | null
+          prepared_by?: string | null
+          signed_closing_cash?: number | null
+          signed_off_at?: string | null
+          signed_off_by?: string | null
+          updated_at?: string
+          wallet_balance?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "month_closes_prepared_by_fkey"
+            columns: ["prepared_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "month_closes_signed_off_by_fkey"
+            columns: ["signed_off_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       motorcycle_assignments: {
         Row: {
           created_at: string
@@ -1728,6 +1991,9 @@ export type Database = {
           make: string | null
           model: string | null
           motorcycle_number: string
+          purchase_cost: number | null
+          purchase_date: string | null
+          purchase_fund_id: string | null
           region: string | null
           registration_number: string | null
           status: Database["public"]["Enums"]["motorcycle_status"]
@@ -1747,6 +2013,9 @@ export type Database = {
           make?: string | null
           model?: string | null
           motorcycle_number: string
+          purchase_cost?: number | null
+          purchase_date?: string | null
+          purchase_fund_id?: string | null
           region?: string | null
           registration_number?: string | null
           status?: Database["public"]["Enums"]["motorcycle_status"]
@@ -1766,6 +2035,9 @@ export type Database = {
           make?: string | null
           model?: string | null
           motorcycle_number?: string
+          purchase_cost?: number | null
+          purchase_date?: string | null
+          purchase_fund_id?: string | null
           region?: string | null
           registration_number?: string | null
           status?: Database["public"]["Enums"]["motorcycle_status"]
@@ -1779,6 +2051,13 @@ export type Database = {
             columns: ["locked_by"]
             isOneToOne: false
             referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "motorcycles_purchase_fund_id_fkey"
+            columns: ["purchase_fund_id"]
+            isOneToOne: false
+            referencedRelation: "funds"
             referencedColumns: ["id"]
           },
           {
@@ -3598,6 +3877,8 @@ export type Database = {
           p_daily_rate: number
           p_due_day_of_month: number
           p_end_date: string
+          p_first_date?: string
+          p_include_arrears?: boolean
           p_inserts: Json
           p_installment_amount: number
           p_schedule_type: Database["public"]["Enums"]["schedule_type"]

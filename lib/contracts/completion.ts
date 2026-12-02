@@ -18,6 +18,19 @@
  * than the calendar says, and the owner wants that date, not the theoretical
  * one — shown in full: "Monday, 25 June 2030".
  *
+ * MONEY, NOT COUNTS (client feedback 2026-12-02, D-057). Progress and pace
+ * were once measured in obligations — fine while every obligation was one
+ * 10,000 day, wrong the moment a contract mixes sizes. JACOB (NGR-C-0003) had
+ * paid 152 daily obligations and owed 12 monthly ones: "152/184 · 83%", with a
+ * finish date nine months early, when by money he had paid 29%. Both are now
+ * measured in TZS, which gives the same answer as before for a uniform
+ * calendar and the true one for a mixed calendar.
+ *
+ * The projection only ever pushes the date OUT: a rider who is up to date
+ * finishes on the schedule's date. (A monthly rider who has just paid the
+ * first month in advance has a huge "pace" over one elapsed day; extrapolating
+ * it would print a finish date weeks away.)
+ *
  * Pure and dependency-free so every rule is unit tested.
  */
 
@@ -69,7 +82,7 @@ export type ContractProgress = {
   projectedEndDate: string | null;
   /** How the projection was reached, so the UI can explain itself. */
   projectionBasis: 'complete' | 'schedule' | 'pace' | 'unknown';
-  /** Observed settled obligations per calendar day (null = not enough data). */
+  /** Observed TZS settled per calendar day (null = not enough data). */
   paceperDay: number | null;
   /** Calendar days the projection is behind the schedule (0 when on time). */
   daysBehindSchedule: number;
@@ -110,7 +123,7 @@ export function computeContractProgress(
     paidCount: paid.length,
     totalCount: counted.length,
     totalValue,
-    progressPercent: counted.length > 0 ? Math.round((paid.length / counted.length) * 100) : 0,
+    progressPercent: totalValue > 0 ? Math.round((paidAmount / totalValue) * 100) : 0,
     scheduledEndDate,
     projectedEndDate: scheduledEndDate,
     projectionBasis: 'schedule',
@@ -132,7 +145,7 @@ export function computeContractProgress(
     };
   }
 
-  // Observed pace: settled obligations per elapsed calendar day, measured from
+  // Observed pace: TZS settled per elapsed calendar day, measured from
   // the first obligation's due date (when the lease began billing) to today.
   // Only obligations already DUE count toward the elapsed window — days that
   // have not arrived cannot be "missed", and counting them would slander a
@@ -147,17 +160,20 @@ export function computeContractProgress(
     return base;
   }
 
-  const pace = paid.length / elapsedDays;
+  const pace = paidAmount / elapsedDays;
   if (pace <= 0) {
     return { ...base, projectionBasis: 'unknown', projectedEndDate: scheduledEndDate };
   }
 
-  const projectedDays = Math.ceil(unpaid.length / pace);
+  const projectedDays = Math.ceil(totalRemaining / pace);
   if (projectedDays > MAX_PROJECTION_DAYS) {
     return { ...base, projectionBasis: 'unknown', paceperDay: pace, projectedEndDate: null };
   }
 
-  const projectedEndDate = toDateStr(toMs(today) + projectedDays * DAY_MS);
+  const atPace = toDateStr(toMs(today) + projectedDays * DAY_MS);
+  // Never earlier than the calendar: pace only ever pushes the date out.
+  const projectedEndDate =
+    scheduledEndDate && atPace < scheduledEndDate ? scheduledEndDate : atPace;
   const daysBehindSchedule = scheduledEndDate
     ? Math.max(0, daysBetween(scheduledEndDate, projectedEndDate))
     : 0;

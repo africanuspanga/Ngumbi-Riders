@@ -316,26 +316,39 @@ export async function getRepriceSummary(contractId: string): Promise<RepriceSumm
  * lease days and what the rider owes on them. Small enough to send to the
  * browser for a live preview; the server re-plans from the full calendar.
  */
-export async function getRescheduleSummary(
-  contractId: string,
-): Promise<{ count: number; total: number; firstDate: string | null; lastDate: string | null }> {
+export async function getRescheduleSummary(contractId: string): Promise<{
+  count: number;
+  total: number;
+  firstDate: string | null;
+  lastDate: string | null;
+  /** Unpaid lease days already due (due / overdue, or an unswept past day). */
+  arrears: { count: number; total: number; oldestDate: string | null };
+  today: string;
+}> {
   const supabase = await createServerSupabase();
   const today = localDateString();
-  const rows = await fetchAllPages<{ due_date: string; amount_due: number }>((from, to) =>
+  const rows = await fetchAllPages<{ due_date: string; amount_due: number; status: string }>((from, to) =>
     supabase
       .from('payment_obligations')
-      .select('due_date, amount_due')
+      .select('due_date, amount_due, status')
       .eq('contract_id', contractId)
       .eq('kind', 'lease')
-      .eq('status', 'scheduled')
-      .gt('due_date', today)
+      .in('status', ['scheduled', 'due', 'overdue'])
       .order('due_date', { ascending: true })
       .range(from, to),
   );
+  const future = rows.filter((o) => o.status === 'scheduled' && o.due_date > today);
+  const arrears = rows.filter((o) => o.due_date <= today);
   return {
-    count: rows.length,
-    total: rows.reduce((s, o) => s + o.amount_due, 0),
-    firstDate: rows[0]?.due_date ?? null,
-    lastDate: rows[rows.length - 1]?.due_date ?? null,
+    count: future.length,
+    total: future.reduce((s, o) => s + o.amount_due, 0),
+    firstDate: future[0]?.due_date ?? null,
+    lastDate: future[future.length - 1]?.due_date ?? null,
+    arrears: {
+      count: arrears.length,
+      total: arrears.reduce((s, o) => s + o.amount_due, 0),
+      oldestDate: arrears[0]?.due_date ?? null,
+    },
+    today,
   };
 }

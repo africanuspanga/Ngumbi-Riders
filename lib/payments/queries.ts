@@ -16,6 +16,9 @@ export type RiderPayView = {
   outstandingCount: number;
   arrearsCount: number;
   arrearsAmount: number;
+  /** True when every arrear is the same size (one cadence). */
+  arrearsUniform: boolean;
+  cadence: PaymentCadence | null;
   options: PaymentOption[];
   pendingPaymentId: string | null;
 };
@@ -37,7 +40,7 @@ export async function getRiderPayView(): Promise<RiderPayView | null> {
 
   const { data: contract } = await supabase
     .from('contracts')
-    .select('id, schedule_type')
+    .select('id, schedule_type, installment_amount')
     .eq('rider_id', r.id)
     .eq('status', 'active')
     .maybeSingle();
@@ -49,12 +52,15 @@ export async function getRiderPayView(): Promise<RiderPayView | null> {
       outstandingCount: 0,
       arrearsCount: 0,
       arrearsAmount: 0,
+      arrearsUniform: true,
+      cadence: null,
       options: [],
       pendingPaymentId: null,
     };
   }
   const contractId = (contract as { id: string }).id;
   const cadence = (contract as { schedule_type: PaymentCadence }).schedule_type;
+  const instalment = (contract as { installment_amount: number | null }).installment_amount ?? undefined;
 
   // Ordered + paginated (PostgREST caps any select at 1000 rows): a truncated
   // set would show the rider wrong arrears and mis-price the preset bundles.
@@ -92,7 +98,9 @@ export async function getRiderPayView(): Promise<RiderPayView | null> {
     outstandingCount: list.length,
     arrearsCount: arrears.length,
     arrearsAmount: arrears.reduce((s, o) => s + o.amountDue, 0),
-    options: presetOptions(obligations, today, cadence),
+    arrearsUniform: new Set(arrears.map((o) => o.amountDue)).size <= 1,
+    cadence,
+    options: presetOptions(obligations, today, cadence, instalment),
     pendingPaymentId: (pending as { id: string }[] | null)?.[0]?.id ?? null,
   };
 }

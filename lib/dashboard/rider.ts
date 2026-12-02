@@ -74,7 +74,12 @@ export function computeRiderDashboard(
     remainingValue: counted
       .filter((o) => !SETTLED.has(o.status))
       .reduce((s, o) => s + o.amountDue, 0),
-    progressPercent: totalObligations > 0 ? Math.round((paidCount / totalObligations) * 100) : 0,
+    // Money, not obligation counts (D-057): a calendar can mix sizes.
+    progressPercent: (() => {
+      const paidValue = paid.reduce((s, o) => s + o.amountDue, 0);
+      const total = counted.reduce((s, o) => s + o.amountDue, 0);
+      return total > 0 ? Math.round((paidValue / total) * 100) : 0;
+    })(),
   };
 }
 

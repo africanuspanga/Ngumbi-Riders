@@ -90,6 +90,15 @@ export type Permission =
   | 'exemptions.decide'
   | 'announcements.write'
   | 'imports.write'
+  // The business cashbook (0042, D-058): money that passes through no other
+  // ledger. Finance records and corrects (voids) lines; the Director owns the
+  // funds list and signs the month off. A signed-off month is frozen in the
+  // database for everyone, owner included, until the owner reopens it.
+  | 'cashbook.record'
+  | 'cashbook.void'
+  | 'funds.write'
+  | 'month_close.prepare'
+  | 'month_close.signoff'
   // --- privileged --------------------------------------------------------
   | 'pii.reveal'
   | 'staff.manage'
@@ -145,6 +154,12 @@ const ACCOUNTANT_PERMISSIONS: readonly Permission[] = [
   'phone_loans.review',
   // An employee maintains their own staff record; the Director approves it.
   'staff_profiles.write',
+  // The business cashbook: enter lines, void their OWN mistakes (the action
+  // checks authorship), and count the month-end balances. Not here:
+  // 'funds.write', 'budgets.write' and 'month_close.signoff' — the Director's.
+  'cashbook.record',
+  'cashbook.void',
+  'month_close.prepare',
 ] as const;
 
 const RIDER_PERMISSIONS: readonly Permission[] = [] as const;

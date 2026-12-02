@@ -44,6 +44,9 @@ export type LateRiderInput = {
   /** Everything unpaid and already due, in TZS. */
   owedAmount: number;
   owedCount: number;
+  /** The contract's cadence. The 2-day wording counts DAYS of payments, which
+   *  is only true of a daily contract (D-057). */
+  cadence?: string | null;
 };
 
 export type LateReminder = LateRiderInput & {
@@ -75,13 +78,22 @@ function tzs(amount: number): string {
   return `TZS ${Math.round(amount).toLocaleString('en-US')}`;
 }
 
-export function reminderText(stage: LateStage, rider: { firstName: string; owedAmount: number }, late: number): string {
+export function reminderText(
+  stage: LateStage,
+  rider: { firstName: string; owedAmount: number; cadence?: string | null },
+  late: number,
+): string {
   const name = rider.firstName.trim() || 'Mteja';
   if (stage === 'late_2d') {
-    return (
-      `Ng'umbi Riders: Habari ${name}, hujalipa - unadaiwa malipo ya siku ${late} ` +
-      `(${tzs(rider.owedAmount)}). Tafadhali lipa leo kupitia app ya Ng'umbi Riders.`
-    );
+    // The client's wording ("malipo ya siku 2") is exact for a daily contract.
+    // A weekly or monthly rider two days late owes one instalment, not "two
+    // days of payments" — tell them how late they are and what they owe.
+    const daily = !rider.cadence || rider.cadence === 'daily' || rider.cadence === 'selected_weekdays';
+    return daily
+      ? `Ng'umbi Riders: Habari ${name}, hujalipa - unadaiwa malipo ya siku ${late} ` +
+          `(${tzs(rider.owedAmount)}). Tafadhali lipa leo kupitia app ya Ng'umbi Riders.`
+      : `Ng'umbi Riders: Habari ${name}, hujalipa - umechelewa siku ${late}. Unadaiwa ` +
+          `${tzs(rider.owedAmount)}. Tafadhali lipa leo kupitia app ya Ng'umbi Riders.`;
   }
   return (
     `Ng'umbi Riders: Habari ${name}, umechelewa kulipa kwa siku ${late}. ` +

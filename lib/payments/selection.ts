@@ -85,11 +85,30 @@ const CADENCE_PRESETS: Record<PaymentCadence, { counts: number[]; unit: (n: numb
   monthly: { counts: [1, 2, 3], unit: (n) => (n === 1 ? 'Lipa mwezi 1' : `Lipa miezi ${n}`) },
 };
 
-/** Preset options shown to the rider (spec §3.1). All allocate oldest-first. */
+/**
+ * Is the obligation at `index` one whole period of the contract's cadence?
+ * Yes when it costs exactly the instalment, or when it is the contract's
+ * smaller FINAL instalment. A leftover from another cadence is neither — a
+ * 10,000 day left behind on a monthly contract must never be offered as
+ * "Lipa mwezi 1" (JACOB, 2026-12-02, D-057).
+ */
+function isWholePeriod(list: SelectableObligation[], index: number, instalment: number): boolean {
+  const o = list[index]!;
+  if (o.amountDue === instalment) return true;
+  return index === list.length - 1 && o.amountDue < instalment;
+}
+
+/**
+ * Preset options shown to the rider (spec §3.1). All allocate oldest-first.
+ * `instalment` (the contract's current instalment) lets the cadence presets
+ * refuse to label a bundle "N weeks / months" unless it really is N whole
+ * periods; without it the presets behave as before.
+ */
 export function presetOptions(
   obs: SelectableObligation[],
   today: string,
   cadence: PaymentCadence = 'daily',
+  instalment?: number,
 ): PaymentOption[] {
   const list = outstanding(obs);
   const overdue = list.filter((o) => o.dueDate < today);
@@ -124,6 +143,11 @@ export function presetOptions(
       // rider's "Lipa mwezi 1" when "Lipa leo" already covers the same single
       // obligation).
       if (options.some((o) => o.count === n)) continue;
+      if (instalment && instalment > 0) {
+        let whole = true;
+        for (let i = 0; i < n; i++) if (!isWholePeriod(list, i, instalment)) whole = false;
+        if (!whole) continue;
+      }
       options.push({ key, label: preset.unit(n), count: n, amount: amountForCount(n) });
     }
   }

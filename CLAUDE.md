@@ -37,6 +37,33 @@ Stack: **Next.js 16.2** (App Router, React 19) · TypeScript · **Tailwind v4** 
 
 ## 2. Current status — LIVE DB provisioned (2026-07-09); go-live in progress
 
+**🆕 2026-12-02: CLIENT-FEEDBACK BUILD #8 (migrations `0041` + `0042` APPLIED
+LIVE, D-057 + D-058).**
+1. **JACOB / CHARLES "owes 200k–500k" fixed** (0041, D-057). Their daily →
+   monthly switch left ~20 unpaid 10,000 days beside the new 300,000 months.
+   Reschedule can now FOLD the unpaid days into the new plan
+   (`p_include_arrears`, `p_first_date`); applied live to NGR-C-0003 and
+   NGR-C-0005 (first month 01/12/2026, each owes 300,000, paid history
+   untouched, audited). Progress/"utamaliza" are now money-based; "Madeni"
+   says mwezi/wiki; "Lipa mwezi N" only for whole periods.
+2. **GEAFA watermark** tiled faintly behind every page of the Swahili
+   agreement PDF (`lib/contracts/mkataba-pdf.tsx`).
+3. **Business report** (0042, D-058) — the owner's Excel workbook, built
+   from the system: `/owner/business` + `/accountant/business` (Monthly,
+   Annual, Cashbook, Funds, Budget, Riders, Fleet, Month close), a "Business
+   this month" card on `/owner`, and `/api/business/export` (XLSX, 9 sheets).
+   New tables `funds` (F00 = rider collections), `cashbook_entries` (void-only,
+   frozen once a month is signed off), `category_budgets`, `month_closes`;
+   motorcycles gained purchase date/cost/fund. `lib/business/*` (compute is
+   pure + tested). Accountant records cashbook lines + counts the month; the
+   owner sets funds/budgets/purchases and signs off.
+   ⚠ **Owner action: enter opening bank / wallet / cash balances** as
+   "Opening cash" cashbook lines — until then balances cover all recorded
+   history and the page says so.
+Verified: 739 unit tests, typecheck, lint, build, smoke (all owner +
+accountant pages), every report tab + the XLSX fetched as both roles from a
+local production server, totals cross-checked against SQL.
+
 **🆕 2026-11-30: CLIENT-FEEDBACK BUILD #7 (migration `0040` APPLIED LIVE, D-056) —
 DEPLOYED (`8197ee2`).**
 The owner's WhatsApp list + a phone call, all in one round:
@@ -1061,6 +1088,9 @@ lib/loans/           phone (pure terms) · constants · portfolio (pure dashboar
                      queries · requests (workflow) · settle (resume the lease)
 lib/staff/           actions (accounts) · validation · profile (HR record) ·
                      profile-constants · profile-queries
+lib/business/        constants · compute (pure statement, funds, rider review,
+                     fleet, close) · queries (six ledgers → one cash stream) ·
+                     report · actions · validation   (business report, D-058)
 lib/dev/             rsc-boundary (client/server boundary scanner) · routes
                      (smoke-test route discovery) · menu-structure (Base UI menu
                      parts used outside their group, D-047) · dead-links (any
@@ -1079,7 +1109,7 @@ lib/dates/           tz (timezone primitives) · format (DD/MM/YYYY, the shared 
 lib/security/        request (client IP)     lib/audit/  audit writer
 lib/money/ dates/ i18n/ validation/          domain utilities
 
-supabase/migrations/ 0001..0036 + seed.sql    supabase/config.toml
+supabase/migrations/ 0001..0042 + seed.sql    supabase/config.toml
 scripts/seed.ts      owner + demo rider seeding
 scripts/db-query.ts  live SQL via the Management API (D-029)
 scripts/reprice-contract.ts  the D-046 correction from a shell; --apply required

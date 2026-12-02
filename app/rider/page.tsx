@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { requireRider } from '@/lib/auth/session';
 import { getRiderHome } from '@/lib/dashboard/queries';
 import { formatTZS } from '@/lib/money/format';
+import { unpaidCountSw } from '@/lib/payments/labels';
 import { Card, CardContent, CardHeader, CardTitle, CardAction } from '@/components/ui/card';
 import { formatDate, formatLongDateSw } from '@/lib/dates/format';
 import {
@@ -74,7 +75,8 @@ export default async function RiderHome() {
             )}
             {home.dashboard.arrearsCount > 0 && (
               <p className="text-sm/5 opacity-90">
-                Madeni: siku {home.dashboard.arrearsCount} · {formatTZS(home.dashboard.arrearsAmount)}
+                Madeni: {unpaidCountSw(home.dashboard.arrearsCount, home.cadence, home.arrearsUniform)} ·{' '}
+                {formatTZS(home.dashboard.arrearsAmount)}
               </p>
             )}
             {home.dashboard.nextDueDate && home.dashboard.state === 'paid' && (
@@ -140,7 +142,8 @@ export default async function RiderHome() {
                 />
               </div>
               <p className="text-xs text-muted-foreground">
-                Zimelipwa {home.dashboard.paidCount}/{home.dashboard.totalObligations} · zilizobaki{' '}
+                Umelipa {formatTZS(home.dashboard.paidValue)} kati ya{' '}
+                {formatTZS(home.dashboard.paidValue + home.dashboard.remainingValue)} · zilizobaki{' '}
                 {formatTZS(home.dashboard.remainingValue)}
               </p>
               {home.progress.projectedEndDate && (

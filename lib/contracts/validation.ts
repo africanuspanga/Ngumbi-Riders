@@ -258,6 +258,15 @@ export const contractRescheduleSchema = z.object({
   dueDayOfMonth: z.coerce.number().int().min(1).max(31).optional().nullable(),
   dailyRate: z.coerce.number().int().positive().max(100_000_000),
   reason: z.string().trim().min(10).max(500),
+  /** Fold the unpaid days into the new plan (D-057). */
+  includeArrears: z.boolean().optional().default(false),
+  /** Fold-in only: no instalment before this date (YYYY-MM-DD). Empty = after today. */
+  firstDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable()
+    .or(z.literal('').transform(() => null)),
 });
 
 export type ContractRescheduleInput = z.infer<typeof contractRescheduleSchema>;

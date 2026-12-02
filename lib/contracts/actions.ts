@@ -1703,10 +1703,11 @@ export async function repriceContract(
  * Change the payment FREQUENCY of a live contract (client feedback
  * 2026-10-29, D-055) — daily → weekly, daily → monthly, and back.
  *
- * Only future, still-scheduled lease days are re-cut (lib/contracts/reschedule.ts
- * has the full rule): today, arrears and settled days never move, and what the
- * rider still owes for the rest of the lease is exactly the same before and
- * after. The write is ONE database transaction
+ * Future, still-scheduled lease days are re-cut (lib/contracts/reschedule.ts
+ * has the full rule) and, when the owner folds them in (D-057), the unpaid
+ * days too, so the new cadence starts where the rider's payments stopped.
+ * Settled days never move, and what the rider still owes is exactly the same
+ * before and after. The write is ONE database transaction
  * (`reschedule_contract_obligations`, 0039) that re-checks the scope and
  * refuses unless the money is conserved, so a stale read can never half-apply.
  */
@@ -1721,6 +1722,9 @@ export async function rescheduleContract(
     firstDate: string;
     endDate: string;
     scopeTotal: number;
+    arrearsCount: number;
+    arrearsTotal: number;
+    dueNowAfter: number;
   }>
 > {
   const ownerId = await assertOwner();
@@ -1796,6 +1800,8 @@ export async function rescheduleContract(
       cadence: { scheduleType: d.scheduleType, selectedWeekdays: weekdays, dueDayOfMonth: dueDay },
       instalment,
       deadlineTime: String(c.payment_deadline_time).slice(0, 5),
+      includeArrears: d.includeArrears,
+      firstDate: d.includeArrears ? (d.firstDate ?? null) : null,
     });
   } catch (e) {
     return { ok: false, error: e instanceof RescheduleError ? e.code : 'plan_failed' };
@@ -1818,6 +1824,8 @@ export async function rescheduleContract(
     })),
     p_end_date: plan.endDate,
     p_actor: ownerId,
+    p_include_arrears: d.includeArrears,
+    p_first_date: d.includeArrears && d.firstDate ? d.firstDate : undefined,
   });
   if (rpcErr) {
     console.error('[contracts] reschedule failed:', contractId, rpcErr.message);
@@ -1858,6 +1866,11 @@ export async function rescheduleContract(
       totalConserved: plan.scopeTotal,
       instalments: plan.instalmentCount,
       lastAmount: plan.lastAmount,
+      includeArrears: d.includeArrears,
+      arrearsFolded: plan.arrearsCount,
+      arrearsFoldedTotal: plan.arrearsTotal,
+      firstDate: plan.firstDate,
+      dueNowAfter: plan.dueNowAfter,
     },
   });
 
@@ -1868,7 +1881,10 @@ export async function rescheduleContract(
       body:
         `Sasa unalipa TZS ${instalment.toLocaleString('en-US')} ` +
         (d.scheduleType === 'monthly' ? 'kila mwezi' : d.scheduleType === 'weekly' ? 'kila wiki' : 'kwa siku') +
-        `. Malipo ya kwanza ya ratiba mpya: ${plan.firstDate.split('-').reverse().join('/')}.`,
+        `. Malipo ya kwanza ya ratiba mpya: ${plan.firstDate.split('-').reverse().join('/')}.` +
+        (plan.dueNowAfter > 0
+          ? ` Unadaiwa sasa: TZS ${plan.dueNowAfter.toLocaleString('en-US')}.`
+          : ''),
       deepLink: '/rider/calendar',
     });
   } catch {
@@ -1888,6 +1904,9 @@ export async function rescheduleContract(
       firstDate: plan.firstDate,
       endDate: plan.endDate,
       scopeTotal: plan.scopeTotal,
+      arrearsCount: plan.arrearsCount,
+      arrearsTotal: plan.arrearsTotal,
+      dueNowAfter: plan.dueNowAfter,
     },
   };
 }

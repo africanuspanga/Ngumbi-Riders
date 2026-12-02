@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { rescheduleContract } from '@/lib/contracts/actions';
-import { rescheduleMath } from '@/lib/contracts/reschedule';
+import { rescheduleMath, addDays } from '@/lib/contracts/reschedule';
+import { generateSchedule } from '@/lib/obligations/schedule';
 import { instalmentFromDailyRate, explainInstalment } from '@/lib/contracts/pricing';
 import { formatTZS } from '@/lib/money/format';
 import { formatDate } from '@/lib/dates/format';
@@ -13,10 +14,12 @@ import type { ScheduleType } from '@/lib/supabase/types';
  * Change how often a LIVE contract is paid — daily → weekly, daily → monthly
  * and back (client feedback 2026-10-29, D-055).
  *
- * Only the days still to come are re-cut. Today, arrears and paid days stay as
- * they are, and the rider owes exactly the same amount for the rest of the
- * lease before and after — the preview shows that figure on both sides, and
- * the database refuses the change if it does not hold.
+ * The days still to come are re-cut and — ticked by default whenever the
+ * rider has any (D-057) — so are the UNPAID days, so the new cadence starts
+ * where the rider's payments stopped instead of leaving a tail of old-cadence
+ * days behind (the JACOB / CHARLES report, 2026-12-02). Paid days never move,
+ * and the rider owes exactly the same amount before and after — the preview
+ * shows that figure, and the database refuses the change if it does not hold.
  */
 const ERRORS: Record<string, string> = {
   validation: 'Choose a frequency, a daily rate and a reason of at least 10 characters.',
@@ -25,7 +28,9 @@ const ERRORS: Record<string, string> = {
   not_live: 'Only an active or paused contract can change frequency here.',
   invalid_amount: 'That daily rate does not produce a usable instalment.',
   invalid_cadence: 'Pick the weekday (weekly), the weekdays, or the due day of the month (monthly).',
-  nothing_to_reschedule: 'There are no future payment days left to change on this contract.',
+  nothing_to_reschedule: 'There are no unpaid payment days left to change on this contract.',
+  first_date_too_early: 'The first payment cannot be before the oldest unpaid day.',
+  invalid_date: 'That first payment date is not a valid date.',
   no_free_dates: 'Could not find free dates for the new schedule. Contact support.',
   obligation_reserved:
     'A payment is in progress against one of these days. Wait for it to finish, then try again.',
@@ -64,7 +69,14 @@ export function ContractRescheduleForm({
   dueDayOfMonth: number | null;
   currentInstalment: number;
   currentDailyRate: number | null;
-  summary: { count: number; total: number; firstDate: string | null; lastDate: string | null };
+  summary: {
+    count: number;
+    total: number;
+    firstDate: string | null;
+    lastDate: string | null;
+    arrears: { count: number; total: number; oldestDate: string | null };
+    today: string;
+  };
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -81,11 +93,56 @@ export function ContractRescheduleForm({
   const [dueDay, setDueDay] = useState(String(dueDayOfMonth ?? 1));
   const [dailyRate, setDailyRate] = useState(currentDailyRate ? String(currentDailyRate) : '');
   const [reason, setReason] = useState('');
+  const hasArrears = summary.arrears.count > 0;
+  const [includeArrears, setIncludeArrears] = useState(hasArrears);
+  const [firstDate, setFirstDate] = useState('');
 
   const rate = Number(dailyRate) || 0;
   const instalment = instalmentFromDailyRate(rate, frequency);
   const pricingHint = explainInstalment(rate, frequency);
-  const math = instalment > 0 && summary.total > 0 ? rescheduleMath(summary.total, instalment) : null;
+  const fold = includeArrears && hasArrears;
+  const scopeTotal = summary.total + (fold ? summary.arrears.total : 0);
+  const math = instalment > 0 && scopeTotal > 0 ? rescheduleMath(scopeTotal, instalment) : null;
+  const firstDateTooEarly =
+    fold && !!firstDate && !!summary.arrears.oldestDate && firstDate < summary.arrears.oldestDate;
+  const preview = math && !firstDateTooEarly ? previewDates() : null;
+
+  /*
+   * The first instalment's date and what the rider would owe today. A preview
+   * only — the server re-plans from the full calendar (skipping dates already
+   * used) and its answer is what the confirmation shows.
+   */
+  function previewDates(): { first: string | null; owedToday: number } {
+    if (!math) return { first: null, owedToday: 0 };
+    const floor = fold && firstDate ? firstDate : addDays(summary.today, 1);
+    const days =
+      frequency === 'weekly' ? weekdays.slice(0, 1) : frequency === 'selected_weekdays' ? weekdays : [];
+    if ((frequency === 'weekly' || frequency === 'selected_weekdays') && days.length === 0) {
+      return { first: null, owedToday: 0 };
+    }
+    let dates: string[] = [];
+    try {
+      dates = generateSchedule({
+        startDate: floor,
+        endDate: addDays(floor, 400),
+        scheduleType: frequency,
+        selectedWeekdays: days,
+        dueDayOfMonth: frequency === 'monthly' ? Number(dueDay) || 1 : undefined,
+        monthlyCount: frequency === 'monthly' ? math.instalmentCount : undefined,
+        deadlineTime: '12:00',
+      })
+        .slice(0, math.instalmentCount)
+        .map((g) => g.dueDate);
+    } catch {
+      return { first: null, owedToday: 0 };
+    }
+    const owedToday = dates.reduce(
+      (s, d, i) =>
+        d <= summary.today ? s + (i === math.instalmentCount - 1 ? math.lastAmount : instalment) : s,
+      0,
+    );
+    return { first: dates[0] ?? null, owedToday };
+  }
 
   function toggleWeekday(d: number) {
     if (frequency === 'weekly') {
@@ -115,6 +172,8 @@ export function ContractRescheduleForm({
         dueDayOfMonth: frequency === 'monthly' ? Number(dueDay) : null,
         dailyRate,
         reason,
+        includeArrears: fold,
+        firstDate: fold && firstDate ? firstDate : null,
       });
       if (res.ok) {
         const d = res.data!;
@@ -122,7 +181,11 @@ export function ContractRescheduleForm({
           `Done. The rider now pays ${formatTZS(d.instalment)} per ${PER[frequency]}` +
             ` — ${d.instalmentCount} payment(s), first on ${formatDate(d.firstDate)}` +
             (d.lastAmount !== d.instalment ? `, the last one ${formatTZS(d.lastAmount)}` : '') +
-            `. Contract now ends ${formatDate(d.endDate)}. Still owed for the rest of the lease: ${formatTZS(d.scopeTotal)} (unchanged).`,
+            (d.arrearsCount > 0
+              ? `. ${d.arrearsCount} unpaid day(s) (${formatTZS(d.arrearsTotal)}) were folded in`
+              : '') +
+            `. Owed today: ${formatTZS(d.dueNowAfter)}. Contract now ends ${formatDate(d.endDate)}.` +
+            ` Still owed in total: ${formatTZS(d.scopeTotal)} (unchanged).`,
         );
         router.refresh();
       } else {
@@ -140,9 +203,10 @@ export function ContractRescheduleForm({
       <div>
         <h2 className="font-semibold text-primary-dark">Change payment frequency</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Switch this contract between daily, weekly and monthly payments. Only the payment days
-          still to come are changed. Today, missed days and paid days stay as they are, and the
-          rider owes the same total for the rest of the lease.
+          Switch this contract between daily, weekly and monthly payments. The payment days still
+          to come are re-cut — and, if you tick it, the unpaid days too, so the new schedule starts
+          where the rider&apos;s payments stopped. Paid days never change, and the rider owes the
+          same total before and after.
         </p>
       </div>
 
@@ -151,8 +215,11 @@ export function ContractRescheduleForm({
           label="Now"
           value={`${FREQUENCIES.find((f) => f.value === scheduleType)?.label ?? scheduleType} · ${formatTZS(currentInstalment)}`}
         />
-        <Figure label="Future days" value={String(summary.count)} />
-        <Figure label="Still owed on them" value={formatTZS(summary.total)} />
+        <Figure label="Future days" value={`${summary.count} · ${formatTZS(summary.total)}`} />
+        <Figure
+          label="Unpaid days"
+          value={hasArrears ? `${summary.arrears.count} · ${formatTZS(summary.arrears.total)}` : 'None'}
+        />
         <Figure label="Last day" value={summary.lastDate ? formatDate(summary.lastDate) : '—'} />
       </dl>
 
@@ -160,9 +227,9 @@ export function ContractRescheduleForm({
         <p role="status" className="rounded-(--radius-card) bg-surface p-3 text-sm font-medium text-primary-dark">
           {done}
         </p>
-      ) : summary.count === 0 ? (
+      ) : summary.count === 0 && !hasArrears ? (
         <p className="text-sm text-muted-foreground">
-          There are no future payment days left to change on this contract.
+          There are no unpaid payment days left to change on this contract.
         </p>
       ) : !open ? (
         <button
@@ -250,22 +317,85 @@ export function ContractRescheduleForm({
             {pricingHint && <span className="text-xs text-muted-foreground">{pricingHint}</span>}
           </label>
 
+          {hasArrears && (
+            <fieldset className="flex flex-col gap-2 rounded-(--radius-card) border border-border p-3 text-sm">
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  className="mt-1 size-4"
+                  checked={includeArrears}
+                  onChange={(e) => setIncludeArrears(e.target.checked)}
+                />
+                <span>
+                  <span className="font-medium">
+                    Include the {summary.arrears.count} unpaid day(s) ({formatTZS(summary.arrears.total)})
+                    in the new plan
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    Recommended. Otherwise they stay behind at the old rate next to the new
+                    payments, and the rider sees two debts at once.
+                  </span>
+                </span>
+              </label>
+              {includeArrears && (
+                <label className="flex flex-col gap-1.5 pl-6">
+                  <span className="font-medium">First payment on or after (optional)</span>
+                  <input
+                    type="date"
+                    className="input max-w-48"
+                    value={firstDate}
+                    min={summary.arrears.oldestDate ?? undefined}
+                    onChange={(e) => setFirstDate(e.target.value)}
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    Empty = the first matching day after today. Pick an earlier date to keep money
+                    that is already late due now — never before the oldest unpaid day (
+                    {summary.arrears.oldestDate ? formatDate(summary.arrears.oldestDate) : '—'}).
+                  </span>
+                  {firstDateTooEarly && (
+                    <span role="alert" className="text-xs font-medium text-overdue">
+                      The first payment cannot be before the oldest unpaid day.
+                    </span>
+                  )}
+                </label>
+              )}
+            </fieldset>
+          )}
+
           {math && (
             <div className="flex flex-col gap-2 rounded-(--radius-card) bg-surface p-3 text-sm">
               <p className="font-medium text-primary-dark">What this will do</p>
               <p className="text-muted-foreground">
-                The {summary.count} future payment day(s) ({formatTZS(summary.total)}) become{' '}
-                <strong>{math.instalmentCount}</strong> payment(s) of{' '}
+                {fold
+                  ? `The ${summary.arrears.count} unpaid and ${summary.count} future payment day(s) `
+                  : `The ${summary.count} future payment day(s) `}
+                ({formatTZS(scopeTotal)}) become <strong>{math.instalmentCount}</strong> payment(s) of{' '}
                 <strong>{formatTZS(instalment)}</strong> per {PER[frequency]}
                 {math.lastAmount !== instalment && (
                   <>
                     , with a smaller last payment of <strong>{formatTZS(math.lastAmount)}</strong>
                   </>
                 )}
-                , starting on the first matching day after today. The rider still owes{' '}
-                {formatTZS(summary.total)} for the rest of the lease — nothing added, nothing
-                forgiven. Today, missed days and paid days are not changed.
+                {preview?.first ? (
+                  <>
+                    , the first on <strong>{formatDate(preview.first)}</strong>
+                  </>
+                ) : null}
+                . The rider still owes {formatTZS(scopeTotal)} — nothing added, nothing forgiven.
+                {fold ? ' Paid days are not changed.' : ' Today, missed days and paid days are not changed.'}
               </p>
+              {fold && preview && (
+                <p className="font-medium text-primary-dark">
+                  Owed today after the change: {formatTZS(preview.owedToday)}
+                  {preview.owedToday === 0 && summary.arrears.total > 0 && (
+                    <span className="block text-xs font-normal text-overdue">
+                      The {formatTZS(summary.arrears.total)} already late will not be due until{' '}
+                      {preview.first ? formatDate(preview.first) : 'the first payment'}. Set an
+                      earlier first payment date if it should stay due now.
+                    </span>
+                  )}
+                </p>
+              )}
             </div>
           )}
 
@@ -292,7 +422,7 @@ export function ContractRescheduleForm({
             <button
               type="button"
               onClick={submit}
-              disabled={busy || !math || !cadenceReady || reason.trim().length < 10}
+              disabled={busy || !math || !cadenceReady || firstDateTooEarly || reason.trim().length < 10}
               className="min-h-12 rounded-(--radius-card) bg-primary px-5 font-semibold text-white hover:bg-primary-hover disabled:opacity-60"
             >
               {busy ? 'Saving…' : 'Change frequency'}

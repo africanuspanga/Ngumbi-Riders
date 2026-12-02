@@ -34,6 +34,23 @@
  * KEPT and re-priced rather than cancelled and re-created, so the plan never
  * collides with itself.
  *
+ * FOLDING THE UNPAID DAYS IN (client feedback 2026-12-02, D-057)
+ *
+ * The rule above left a daily rider switched to monthly with two calendars at
+ * once: twenty leftover 10,000 "days" still overdue AND a 300,000 month due on
+ * the 1st (JACOB, NGR-C-0003: the app asked for 500,000 the day his month fell
+ * due, "Lipa mwezi 1" cost 10,000, and progress read 83% when he had paid 29%).
+ * With `includeArrears`, the days already due (due / overdue, and any unswept
+ * 'scheduled' day in the past) join the re-cut, so the new cadence begins where
+ * the rider's payments stopped. Money is still conserved to the shilling.
+ *
+ * Folding arrears in DOES move when that money falls due, so the first
+ * instalment's date is an explicit choice (`firstDate`), never a silent one:
+ * left empty it is the first cadence date after today; it may be set earlier —
+ * down to the oldest unpaid day, never before it — so a rider who was already
+ * behind stays behind. The owner sees the plan, including what is owed today,
+ * before it is saved.
+ *
  * Pure and dependency-free so every rule is unit tested. Integer TZS.
  */
 
@@ -62,8 +79,13 @@ export type RescheduleCadence = {
 };
 
 export type ReschedulePlan = {
-  /** Future scheduled lease days being re-cut. */
+  /** Lease days being re-cut (future ones, plus the unpaid ones when folded in). */
   scopeCount: number;
+  /** Of those, the days already due on or before today (0 unless folded in). */
+  arrearsCount: number;
+  arrearsTotal: number;
+  /** What the rider owes TODAY under the new plan (instalments dated ≤ today). */
+  dueNowAfter: number;
   /** What the rider owed on them — and still owes after. */
   scopeTotal: number;
   instalment: number;
@@ -90,6 +112,8 @@ const STEP_DAYS: Record<ScheduleType, number> = {
 
 /** Days a live obligation on the calendar no longer occupies. */
 const DEAD_STATUSES = new Set(['cancelled', 'postponed']);
+/** Unsettled — the statuses a fold-in may re-cut. */
+const UNSETTLED = new Set(['scheduled', 'due', 'overdue']);
 
 export function addDays(dateStr: string, days: number): string {
   const [y, m, d] = dateStr.split('-').map(Number);
@@ -108,9 +132,18 @@ export function rescheduleMath(scopeTotal: number, instalment: number) {
   return { instalmentCount, lastAmount };
 }
 
-/** The days a reschedule re-cuts: future, scheduled, lease. */
-export function isInRescheduleScope(o: RescheduleObligation, today: string): boolean {
-  return o.kind === 'lease' && o.status === 'scheduled' && o.dueDate > today;
+/**
+ * The days a reschedule re-cuts: future, scheduled, lease — and, when the
+ * unpaid days are folded in, every unsettled lease day whatever its date.
+ */
+export function isInRescheduleScope(
+  o: RescheduleObligation,
+  today: string,
+  includeArrears = false,
+): boolean {
+  if (o.kind !== 'lease') return false;
+  if (includeArrears) return UNSETTLED.has(o.status);
+  return o.status === 'scheduled' && o.dueDate > today;
 }
 
 export function validateCadence(c: RescheduleCadence): void {
@@ -135,14 +168,32 @@ export function planReschedule(input: {
   cadence: RescheduleCadence;
   instalment: number;
   deadlineTime: string;
+  /** Fold the unpaid (due / overdue) lease days into the new plan. */
+  includeArrears?: boolean;
+  /**
+   * With `includeArrears` only: the first instalment falls on the first
+   * cadence date ON OR AFTER this date. Never before the oldest unpaid day.
+   * Empty = the first cadence date after today.
+   */
+  firstDate?: string | null;
 }): ReschedulePlan {
   const { obligations, today, cadence, instalment, deadlineTime } = input;
+  const includeArrears = input.includeArrears === true;
   if (!DATE_RE.test(today)) throw new RescheduleError('invalid_date');
   validateCadence(cadence);
 
-  const scope = obligations.filter((o) => isInRescheduleScope(o, today));
+  const scope = obligations.filter((o) => isInRescheduleScope(o, today, includeArrears));
   if (scope.length === 0) throw new RescheduleError('nothing_to_reschedule');
   const scopeTotal = scope.reduce((s, o) => s + o.amountDue, 0);
+  const arrears = scope.filter((o) => o.dueDate <= today);
+
+  let floor = addDays(today, 1);
+  if (includeArrears && input.firstDate) {
+    if (!DATE_RE.test(input.firstDate)) throw new RescheduleError('invalid_date');
+    const oldest = scope.reduce((m, o) => (o.dueDate < m ? o.dueDate : m), scope[0]!.dueDate);
+    if (input.firstDate < oldest) throw new RescheduleError('first_date_too_early');
+    floor = input.firstDate;
+  }
   const { instalmentCount, lastAmount } = rescheduleMath(scopeTotal, instalment);
 
   const scopeByDate = new Map(scope.map((o) => [o.dueDate, o]));
@@ -153,7 +204,7 @@ export function planReschedule(input: {
 
   // Generate enough candidate dates to survive skipping every taken one.
   const needed = instalmentCount + taken.size;
-  const startDate = addDays(today, 1);
+  const startDate = floor;
   const weekdays =
     cadence.scheduleType === 'weekly' || cadence.scheduleType === 'selected_weekdays'
       ? (cadence.selectedWeekdays ?? [])
@@ -171,7 +222,7 @@ export function planReschedule(input: {
     dueDayOfMonth: cadence.dueDayOfMonth ?? undefined,
     monthlyCount: cadence.scheduleType === 'monthly' ? needed : undefined,
     deadlineTime,
-  }).filter((g) => g.dueDate > today && !taken.has(g.dueDate));
+  }).filter((g) => g.dueDate >= floor && !taken.has(g.dueDate));
 
   const chosen = candidates.slice(0, instalmentCount);
   if (chosen.length < instalmentCount) throw new RescheduleError('no_free_dates');
@@ -202,8 +253,16 @@ export function planReschedule(input: {
     updates.reduce((s, u) => s + u.amount, 0) + inserts.reduce((s, u) => s + u.amount, 0);
   if (after !== scopeTotal) throw new RescheduleError('not_conserved'); // unreachable; belt and braces
 
+  const dueNowAfter = chosen.reduce(
+    (s, g, i) => (g.dueDate <= today ? s + (i === chosen.length - 1 ? lastAmount : instalment) : s),
+    0,
+  );
+
   return {
     scopeCount: scope.length,
+    arrearsCount: arrears.length,
+    arrearsTotal: arrears.reduce((s, o) => s + o.amountDue, 0),
+    dueNowAfter,
     scopeTotal,
     instalment,
     instalmentCount,

@@ -27,6 +27,7 @@ import {
   AwardIcon,
   BriefcaseIcon,
   ReceiptTextIcon,
+  LandmarkIcon,
 } from 'lucide-react';
 
 export type SidebarNavItem = {
@@ -78,6 +79,7 @@ export const navGroups: SidebarNavGroup[] = [
       { title: 'Reconciliation', path: '/owner/reconciliation', icon: <ScaleIcon /> },
       { title: 'Expenses', path: '/owner/expenses', icon: <ReceiptIcon /> },
       { title: 'Reports', path: '/owner/reports', icon: <BarChart3Icon /> },
+      { title: 'Business report', path: '/owner/business', icon: <LandmarkIcon /> },
     ],
   },
   {
@@ -114,6 +116,7 @@ export const accountantNavGroups: SidebarNavGroup[] = [
     label: 'Money',
     items: [
       { title: 'Reports', path: '/accountant/reports', icon: <BarChart3Icon /> },
+      { title: 'Business report', path: '/accountant/business', icon: <LandmarkIcon /> },
       { title: 'Payments', path: '/accountant/payments', icon: <BanknoteIcon /> },
       { title: 'Record payment', path: '/accountant/payments/cash', icon: <ReceiptIcon /> },
       { title: 'Awaiting confirmation', path: '/accountant/payments/approvals', icon: <CheckCheckIcon /> },

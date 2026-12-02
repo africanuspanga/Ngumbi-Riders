@@ -10,6 +10,14 @@ Everything below is **committed on `main`** and the working tree is clean.
 DB migrations `0019`–`0025` are **applied to the live database** and recorded
 in `supabase_migrations.schema_migrations`.
 
+> **2026-12-02 — BUILD #8 (migrations `0041` + `0042`, APPLIED LIVE).**
+> JACOB/CHARLES monthly balances fixed (reschedule folds unpaid days into the
+> new plan, D-057); GEAFA watermark on the Swahili agreement; the **business
+> report** (`/owner/business`, dashboard card, XLSX export; cashbook, funds,
+> budgets, month close — D-058). **Next for the owner:** enter opening bank /
+> wallet / cash balances on the Cashbook tab, set monthly budgets, add
+> purchase cost/date per motorcycle on the Fleet tab, and sign off November.
+
 > **2026-09-05 — CLIENT-FEEDBACK BUILD #2 (migrations `0026`+`0027`, APPLIED
 > LIVE).** Nine client-reported items shipped in one pass; code committed and
 > verified (376 unit tests, typecheck, lint, `npm run build`), migrations

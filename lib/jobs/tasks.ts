@@ -825,17 +825,18 @@ export const latePaymentSmsTask: CronTask = async (): Promise<Record<string, num
 
   // Only riders who are actively leasing: an active contract and an active
   // rider. A paused contract was suspended by the owner on purpose.
-  const contracts = await fetchAllPages<{ id: string; rider_id: string }>(
+  const contracts = await fetchAllPages<{ id: string; rider_id: string; schedule_type: string }>(
     (from, to) =>
       admin
         .from('contracts')
-        .select('id, rider_id')
+        .select('id, rider_id, schedule_type')
         .eq('status', 'active')
         .order('id', { ascending: true })
         .range(from, to),
     { label: 'late-sms contracts' },
   );
   const contractIds = contracts.map((c) => c.id);
+  const cadenceByRider = new Map(contracts.map((c) => [c.rider_id, c.schedule_type]));
 
   const owed = new Map<string, { oldestId: string; oldestDate: string; amount: number; count: number }>();
   for (const ids of chunkIds(contractIds)) {
@@ -894,6 +895,7 @@ export const latePaymentSmsTask: CronTask = async (): Promise<Record<string, num
         oldestDueDate: o.oldestDate,
         owedAmount: o.amount,
         owedCount: o.count,
+        cadence: cadenceByRider.get(r.id) ?? null,
       });
     }
   }

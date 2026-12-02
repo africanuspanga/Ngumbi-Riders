@@ -45,6 +45,8 @@ import {
 import { listWebsiteLeads, countNewWebsiteLeads, type WebsiteLead } from '@/lib/leads/queries';
 import { LeadsList } from '@/components/owner/LeadsList';
 import { formatDate } from '@/lib/dates/format';
+import { getBusinessSummary, type BusinessSummary } from '@/lib/business/report';
+import { BusinessSummaryCard } from '@/components/business/BusinessSummaryCard';
 
 export const metadata = { title: 'Dashboard' };
 
@@ -62,6 +64,7 @@ export default async function OwnerHome() {
     unread,
     newLeads,
     newLeadCount,
+    business,
   ] = await Promise.all([
     getOwnerDashboard(),
     getCollectionsSeries(30),
@@ -76,6 +79,8 @@ export default async function OwnerHome() {
     // (the D-036 rule for dashboards); /owner/leads itself fails loudly.
     listWebsiteLeads({ status: 'new', limit: 5 }).catch(() => [] as WebsiteLead[]),
     countNewWebsiteLeads().catch(() => 0),
+    // Same rule: the dashboard degrades; /owner/business itself fails loudly.
+    getBusinessSummary().catch((): BusinessSummary | null => null),
   ]);
   const rate = d.kpis.collectionRate === null ? '—' : `${Math.round(d.kpis.collectionRate * 100)}%`;
   // Rendered on the server for the first paint; LiveClock takes over on mount.
@@ -239,6 +244,11 @@ export default async function OwnerHome() {
           }
         />
       </section>
+
+      {/* The month as a business, not just as collections (client request
+          2026-12-02): received, spent, surplus, cash in hand — and the way into
+          the full report and its Excel download. */}
+      <BusinessSummaryCard summary={business} />
 
       {/* Order is by what the Director ACTS on (design pass 2, 2026-10-24):
           who to chase, then how bad the debt is, then where the money sits.

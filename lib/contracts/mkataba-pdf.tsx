@@ -55,6 +55,60 @@ const s = StyleSheet.create({
   signLine: { marginTop: 10 },
 });
 
+/*
+ * The GEAFA watermark (client request 2026-12-02): the company name, small and
+ * many times over, across the whole background of every page — so a page torn
+ * out of the agreement still says whose it is — without making a single word of
+ * the contract harder to read.
+ *
+ * - Very light grey at low opacity, so text stays black-on-white legible and a
+ *   photocopy does not turn it into a grey wash.
+ * - Drawn FIRST on each page, so everything else (text, tables, the ID card
+ *   image) paints over it.
+ * - `fixed`, so a page that wraps onto a second sheet carries it too.
+ * - Every mark is placed with top/left offsets: react-pdf 4.5.1 drew nothing
+ *   for a bottom-anchored absolute element (see the requisition PDF footer), but
+ *   top/left placement is what the contract-number label above already uses.
+ * - The marks are a staggered grid (alternate rows shifted half a step), the
+ *   usual security-paper pattern; the slant keeps them from lining up with the
+ *   text baselines.
+ */
+const WATERMARK_TEXT = 'GEAFA';
+const A4 = { width: 595.28, height: 841.89 };
+const WM_STEP_X = 104;
+const WM_STEP_Y = 62;
+const WATERMARK_MARKS: { top: number; left: number }[] = (() => {
+  const marks: { top: number; left: number }[] = [];
+  for (let row = 0, y = -10; y < A4.height; row++, y += WM_STEP_Y) {
+    const offset = row % 2 === 0 ? -20 : WM_STEP_X / 2 - 20;
+    for (let x = offset; x < A4.width; x += WM_STEP_X) marks.push({ top: y, left: x });
+  }
+  return marks;
+})();
+const wm = StyleSheet.create({
+  mark: {
+    position: 'absolute',
+    fontSize: 10,
+    fontFamily: 'Helvetica-Bold',
+    letterSpacing: 1.5,
+    color: '#9AA39C',
+    opacity: 0.16,
+    transform: 'rotate(-28deg)',
+  },
+});
+
+function Watermark() {
+  return (
+    <>
+      {WATERMARK_MARKS.map((m, i) => (
+        <Text key={i} fixed style={[wm.mark, { top: m.top, left: m.left }]}>
+          {WATERMARK_TEXT}
+        </Text>
+      ))}
+    </>
+  );
+}
+
 function Row({ cells, widths, first, bold }: { cells: string[]; widths: number[]; first?: boolean; bold?: boolean }) {
   return (
     <View style={first ? s.trFirst : s.tr} wrap={false}>
@@ -104,6 +158,7 @@ export async function renderMkatabaPdf(d: MkatabaData): Promise<Buffer> {
     <Document title={`Mkataba ${d.contractNumber} — ${d.rider.name}`} author={company.name}>
       {/* ---- A. the handover ---------------------------------------------- */}
       <Page size="A4" style={s.page}>
+        <Watermark />
         <Text style={s.ref} fixed>
           Mkataba Na. {d.contractNumber}
         </Text>
@@ -162,6 +217,7 @@ export async function renderMkatabaPdf(d: MkatabaData): Promise<Buffer> {
 
       {/* ---- B. guarantor + (i) rules ------------------------------------- */}
       <Page size="A4" style={s.page}>
+        <Watermark />
         <Text style={s.ref} fixed>
           Mkataba Na. {d.contractNumber}
         </Text>
@@ -209,6 +265,7 @@ export async function renderMkatabaPdf(d: MkatabaData): Promise<Buffer> {
 
       {/* ---- C. terms, driver's confirmation ------------------------------ */}
       <Page size="A4" style={s.page}>
+        <Watermark />
         <Text style={s.ref} fixed>
           Mkataba Na. {d.contractNumber}
         </Text>
@@ -252,6 +309,7 @@ export async function renderMkatabaPdf(d: MkatabaData): Promise<Buffer> {
 
       {/* ---- D. witnesses, E. verification -------------------------------- */}
       <Page size="A4" style={s.page}>
+        <Watermark />
         <Text style={s.ref} fixed>
           Mkataba Na. {d.contractNumber}
         </Text>

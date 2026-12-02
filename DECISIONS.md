@@ -5,6 +5,87 @@ business rules (spec §36.18). Newest first.
 
 ---
 
+## D-058 · The business report: one stream of cash, a cashbook for the rest, month close (2026-12-02)
+
+Migration 0042. The owner was handed an Excel workbook (Funds, Cashbook,
+Budget, Riders, Fleet, Monthly, Annual, Month Close) and asked for it inside
+the system, on the dashboard and as a download. `/owner/business` (and
+`/accountant/business`), a "Business this month" card on `/owner`, and
+`/api/business/export` (XLSX with the workbook's sheets plus Notes).
+
+- **Six ledgers, one stream, each row once** (`lib/business/queries.ts`
+  `loadCashFlows`): cashbook lines; completed rider payments (IN, the
+  collections fund, on their EAT day); motorcycle expenses; department
+  expenses NOT tied to a purchase request; purchase requests on the day they
+  were marked PAID, split by line category (a motorcycle/phone request is
+  filed whole); cash handed back at retirement (IN). A department expense
+  written at retirement is the same money as the payout, so it is left out
+  (rule 17). Verified on live data: 2026 spend in the export = paid requests
+  7,559,000 + motorcycle expenses 254,000 = 7,813,000; the 70,000 retirement
+  expense is not counted twice; collections = all 122 payments.
+- **The cashbook holds only money no other ledger records** — capital, loans,
+  rent, salaries, loan repayments, drawings, bikes bought outside a request,
+  fund transfers. `rider_collections` is deliberately NOT a cashbook category
+  (CHECK constraint), so a rider payment cannot be typed in twice.
+- **Cash basis.** Money counts on the day it moved, not when approved or owed.
+- **Balances start at the earliest "Opening cash" line** — derived, not a
+  setting. Rent, salaries and capital were never entered, so a balance over
+  all history is fiction; until the owner enters an opening balance the page
+  says so in a banner. Flows before the opening date are still shown as
+  activity and reported as "recorded before the opening balance".
+- **Rider review is derived, never typed**: per contract per month, opening
+  = (owed before the month) − (paid before it); closing = opening + scheduled
+  − collected; arrears/credit split. Scheduled excludes cancelled, postponed
+  and exempted days.
+- **Integrity in the database**: cashbook lines are never edited or deleted,
+  only voided (who/when/why); a signed-off month refuses new and voided
+  lines for everyone until the owner reopens it; a signed-off close is frozen
+  except for the reopen, which is audited BEFORE unlocking (the D-045 rule).
+  The closing cash the owner signs is computed server-side and stored with
+  the sign-off (`signed_closing_cash`) — an attestation, so stored (rule 13);
+  a payment that lands later shows as "changed since sign-off".
+- **Roles**: accountant may record cashbook lines, void lines THEY entered
+  and count month-end balances (`cashbook.record`, `cashbook.void`,
+  `month_close.prepare`); funds (`funds.write`), budgets (`budgets.write`),
+  the purchase register (`motorcycles.write`) and sign-off/reopen
+  (`month_close.signoff`) are the Director's. Writes revoked from
+  `authenticated` on all four tables; staff SELECT only.
+- **Motorcycle purchase register** (`motorcycles.purchase_date`,
+  `purchase_cost`, `purchase_fund_id`) is an asset fact, not a cash line; the
+  Fleet sheet shows it beside any cashbook purchase cash tied to the bike.
+- Dry run: 21 guard assertions + a negative control, rollback-only, before
+  applying live.
+
+## D-057 · A frequency change may fold the UNPAID days into the new plan (2026-12-02)
+
+Migration 0041. JACOB (NGR-C-0003) and CHARLES (NGR-C-0005) were switched
+daily → monthly with D-055's reschedule, which by design re-cut only FUTURE
+scheduled days. The unpaid days between their last payment (30/10) and the
+switch stayed behind as ~20 overdue 10,000 "days" beside the new 300,000
+months: the rider app asked each for ~500,000, "Lipa mwezi 1" cost 10,000,
+and the 7-day SMS threatened termination — while both owed one month.
+
+- `reschedule_contract_obligations` gained `p_include_arrears` (scope = every
+  unsettled lease day, any date) and `p_first_date` (fold-in only; never
+  before the oldest unpaid day). Every 0039 guard kept: exact scope, no
+  reservations, money conserved to the shilling, positive amounts. A new
+  instalment dated today or earlier is written due/overdue so app, SMS and
+  dashboard agree immediately. The 11-arg function was dropped, not
+  overloaded (PostgREST cannot pick between overloads).
+- Settled days are never touched (rule 20). The edit page offers the fold-in
+  (on by default when there are unpaid days) and previews "owed today after
+  the change".
+- Applied live to both contracts via `scripts/reschedule-contract.ts`
+  (dry-run default, `--apply` required), first month 01/12/2026: each now owes
+  300,000, paid history unchanged, audited.
+- Also fixed: progress and the "utamaliza" date are computed from MONEY, not
+  day counts (a monthly contract has few, large days); "Madeni" counts say
+  "mwezi/miezi/wiki" for those cadences; "Lipa mwezi N" presets are offered
+  only for whole periods; late SMS wording for monthly/weekly riders; failed
+  attempts are folded away on the rider's payments list.
+- The system-generated Swahili agreement carries a tiled, faint "GEAFA"
+  watermark on every page (client request, same day).
+
 ## D-056 · Ended-but-owing stays open; termination takes a date; the Swahili agreement (2026-11-30)
 
 Migration 0040. Client feedback 2026-11-30 (WhatsApp + a phone call):
