@@ -475,18 +475,20 @@ async function staffNames(supabase: Db, ids: string[]): Promise<Map<string, stri
  * left out. Paid days stay in — they were owed, and paying them is what the
  * collections column records.
  */
-export async function loadScheduled(to: string, db?: Db): Promise<ScheduledRow[]> {
+export async function loadScheduled(to: string, db?: Db, from?: string): Promise<ScheduledRow[]> {
   const supabase = db ?? (await createServerSupabase());
   const rows = await fetchAllPages<{ contract_id: string; due_date: string; amount_due: number }>(
-    (a, b) =>
-      supabase
+    (a, b) => {
+      let q = supabase
         .from('payment_obligations')
         .select('contract_id, due_date, amount_due')
         .in('status', ['scheduled', 'due', 'overdue', 'paid', 'paid_in_advance'])
-        .lte('due_date', to)
-        .order('due_date')
-        .order('id')
-        .range(a, b),
+        .lte('due_date', to);
+      // A caller that needs only one window (the dashboard card: this month)
+      // says so, instead of paging through the whole history every load.
+      if (from) q = q.gte('due_date', from);
+      return q.order('due_date').order('id').range(a, b);
+    },
     { label: 'business scheduled instalments' },
   );
   return rows.map((r) => ({ contractId: r.contract_id, dueDate: r.due_date, amount: r.amount_due }));

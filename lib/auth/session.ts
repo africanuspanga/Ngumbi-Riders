@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { cache } from 'react';
 import { redirect } from 'next/navigation';
 import { createServerSupabase } from '@/lib/supabase/server';
 import { can, homePathFor, type Permission } from '@/lib/auth/roles';
@@ -27,13 +28,36 @@ export type SessionProfile = {
   isActive: boolean;
 };
 
-export async function getSessionProfile(): Promise<SessionProfile | null> {
+/*
+ * ONE session check per request (performance, 2026-12-03). A back-office page
+ * asked "who is this?" three times — the layout, the page's require*(), and
+ * loaders such as getCollectionsOverview — and each answer cost three
+ * sequential round trips to Supabase (getUser, the profile, staff_session_ok).
+ * React's cache() memoises it for the lifetime of ONE server request, so every
+ * caller in the same render shares the first answer. It never crosses
+ * requests or users. Outside a React render (route handlers, server actions)
+ * cache() simply calls through.
+ *
+ * The profile read and the staff-code check also run side by side: neither
+ * needs the other's answer, only the user id.
+ */
+export const getSessionProfile = cache(async (): Promise<SessionProfile | null> => {
   const supabase = await createServerSupabase();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) return null;
 
+  // The three reads below need only the user id, so they run side by side.
+  // Each is consulted for one role and ignored for the others: the staff-code
+  // check for staff, the rider row for riders. A failed staff check reads as
+  // NOT verified (fail closed), exactly as an awaited one would.
+  const staffOk = currentStaffSessionOk().catch(() => false);
+  // A PostgREST builder sends nothing until it is awaited; Promise.resolve
+  // starts it now.
+  const riderRow = Promise.resolve(
+    supabase.from('riders').select('id').eq('profile_id', user.id).maybeSingle(),
+  ).catch(() => ({ data: null }));
   const { data: profile } = await supabase
     .from('profiles')
     .select('id, role, full_name, must_change_pin, is_active')
@@ -52,17 +76,13 @@ export async function getSessionProfile(): Promise<SessionProfile | null> {
   // A staff session that skipped the SMS code is signed in to Supabase but is
   // nobody to RLS (0037, D-053). Treat it as signed out so the gates send the
   // person to the sign-in page instead of rendering pages full of nothing.
-  if ((p.role === 'owner' || p.role === 'accountant') && !(await currentStaffSessionOk())) {
+  if ((p.role === 'owner' || p.role === 'accountant') && !(await staffOk)) {
     return null;
   }
 
   let riderId: string | null = null;
   if (p.role === 'rider') {
-    const { data: rider } = await supabase
-      .from('riders')
-      .select('id')
-      .eq('profile_id', user.id)
-      .maybeSingle();
+    const { data: rider } = await riderRow;
     riderId = (rider as { id: string } | null)?.id ?? null;
   }
 
@@ -75,7 +95,7 @@ export async function getSessionProfile(): Promise<SessionProfile | null> {
     // Older rows predate the column; absent means active.
     isActive: p.is_active ?? true,
   };
-}
+});
 
 export async function requireOwner(): Promise<SessionProfile> {
   const profile = await getSessionProfile();

@@ -162,7 +162,9 @@ export async function getBusinessSummary(): Promise<BusinessSummary> {
   const previousMonth = addMonths(period.from, -1);
   const [flows, scheduled, budgets, closes] = await Promise.all([
     loadCashFlows(period.to, supabase),
-    loadScheduled(period.to, supabase),
+    // The card shows this month only (scheduledIn(…, period) below), so read
+    // only this month's instalments — not every day since the first contract.
+    loadScheduled(period.to, supabase, period.from),
     loadBudgets(period.from, period.to, supabase),
     loadMonthCloses(previousMonth, previousMonth, supabase),
   ]);

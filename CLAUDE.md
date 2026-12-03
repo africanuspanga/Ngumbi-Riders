@@ -37,6 +37,27 @@ Stack: **Next.js 16.2** (App Router, React 19) · TypeScript · **Tailwind v4** 
 
 ## 2. Current status — LIVE DB provisioned (2026-07-09); go-live in progress
 
+**🆕 2026-12-03: PERFORMANCE — "the system got heavy" (migration `0043` APPLIED LIVE, D-059).
+0043 applied live 2026-12-03 (live queries now 4–13 ms); code pushed for deploy.**
+The owner was right; it was us, not his internet:
+1. **Per-row RLS.** Every policy called `is_owner()` etc. bare, so the
+   SECURITY DEFINER helper ran once PER ROW (~0.43 ms each). Reads of a
+   4,281-row table took 0.7–7.6 s. `0043` wraps all 113 policies as
+   `(select public.is_owner())` — once per query. Proven live (rolled back):
+   1,251 → 8 ms, and identical visibility for owner / owner-without-SMS /
+   accountant / rider / anon across all 68 tables. Applied via
+   `scripts/db-query.ts --file` and recorded in `schema_migrations`.
+2. **The "last few days"**: build #8's dashboard card paged through every
+   instalment ever (3 × ~1.5 s per load) — now this month only.
+3. **Vercel functions ran in iad1 (Washington); Supabase is in Frankfurt.**
+   `vercel.json` → `regions: ["fra1"]`.
+4. `getSessionProfile()` memoised per request (React `cache`), lookups in parallel.
+5. **Bug found on the way:** the owner's bell/inbox included every rider's
+   notifications, and his "mark all read" marked theirs read too. Scoped to
+   the recipient.
+Verified: 745 unit tests (+6, `tests/unit/rls-policies.test.ts` guards new
+policies), typecheck, lint, build, smoke (all owner + accountant pages).
+
 **🆕 2026-12-02: CLIENT-FEEDBACK BUILD #8 (migrations `0041` + `0042` APPLIED
 LIVE, D-057 + D-058).**
 1. **JACOB / CHARLES "owes 200k–500k" fixed** (0041, D-057). Their daily →
@@ -1109,7 +1130,7 @@ lib/dates/           tz (timezone primitives) · format (DD/MM/YYYY, the shared 
 lib/security/        request (client IP)     lib/audit/  audit writer
 lib/money/ dates/ i18n/ validation/          domain utilities
 
-supabase/migrations/ 0001..0042 + seed.sql    supabase/config.toml
+supabase/migrations/ 0001..0043 + seed.sql    supabase/config.toml
 scripts/seed.ts      owner + demo rider seeding
 scripts/db-query.ts  live SQL via the Management API (D-029)
 scripts/reprice-contract.ts  the D-046 correction from a shell; --apply required
@@ -1189,6 +1210,11 @@ Migration-by-migration contents + planned future migrations: `docs/MIGRATION_PLA
     settled one is history and may not. Recover a correction's shortfall by
     ADDING obligations, never by restating settled ones — and never price an
     exempted, postponed or cancelled day into it.
+21. **An RLS policy calls its helper as `(select public.is_owner())`, never
+    bare** (D-059). A bare SECURITY DEFINER call runs once PER ROW; that made
+    a 4k-row table take seconds. Enforced for migrations ≥ 0043 by
+    `tests/unit/rls-policies.test.ts`. Dashboard loaders read only the window
+    they display, never "everything up to today".
 
 ---
 

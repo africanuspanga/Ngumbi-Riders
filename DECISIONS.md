@@ -5,6 +5,44 @@ business rules (spec §36.18). Newest first.
 
 ---
 
+## D-059 · RLS helpers run once per query; functions live beside the database (2026-12-03)
+
+The owner reported the system had become "much heavier and slower". It was
+us, not his connection. Live `pg_stat_statements`: reads of
+`payment_obligations` (4,281 rows) averaged 0.7–1.7 s and peaked at 7.6 s; the
+header bell's unread count averaged 131 ms on every back-office page.
+
+1. **Per-row RLS (migration 0043).** Every policy called its helper bare
+   (`using (is_owner())`). The helpers are SECURITY DEFINER, which Postgres
+   never inlines, so each ran once PER ROW, and the planner put the owner's
+   check last: `is_accountant() OR rider_id = current_rider_id() OR
+   is_owner()`. 0037 had made `is_owner()` also call `staff_session_ok()`.
+   ~0.43 ms per row. 0043 restates all 113 policies (108 public + 5 storage,
+   read back from `pg_policies`, not retyped) with each call wrapped —
+   `(select public.is_owner())` — which Postgres evaluates once per statement.
+   Measured under real RLS, rolled back: 1,251 → 8 ms (dashboard instalments),
+   1,992 → 7 ms (rider directory), 158 → 2 ms (bell), 326 → 4 ms (a rider's
+   own calendar). Visibility proved identical before/after for owner, owner
+   without the SMS code, accountant, rider and anon across all 68 tables.
+   `tests/unit/rls-policies.test.ts` fails any later migration that writes a
+   bare helper call in a policy.
+2. **Why "the last few days".** Build #8 (0042) put the business summary on
+   the dashboard, and it paged through every instalment since the first
+   contract (2,858 rows, three sequential requests of ~1.5 s each) on every
+   load. It now reads only the current month (`loadScheduled(to, db, from)`).
+3. **Functions ran in Washington (iad1); the database is in Frankfurt.** Every
+   Supabase round trip crossed the Atlantic. `vercel.json` now pins
+   `regions: ["fra1"]` — beside the database, and nearer Tanzania.
+4. **One session check per request.** Layout, page and loaders each called
+   `getSessionProfile()` — three sequential round trips apiece. It is now
+   memoised with React `cache()` (per request only) and its profile, staff-code
+   and rider lookups run in parallel.
+5. **Notifications are the recipient's own.** The owner's policy is
+   `notifications_owner_all`, so unfiltered reads showed him every rider's
+   notifications (bell: 467 rider + 86 his = "99+"), and his "mark all read"
+   marked every rider's notifications read. All reads and mark-read actions
+   now filter `recipient_profile_id` to the signed-in user.
+
 ## D-058 · The business report: one stream of cash, a cashbook for the rest, month close (2026-12-02)
 
 Migration 0042. The owner was handed an Excel workbook (Funds, Cashbook,
